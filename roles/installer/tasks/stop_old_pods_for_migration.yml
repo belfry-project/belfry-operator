@@ -1,0 +1,165 @@
+---
+# With an external database, the old web and task pods can still run, and write
+# data in the old format, while the migration Job changes the schema. When the
+# image changes and migrations may be pending, scale down the web and task
+# Deployments that run the old image before the Job starts. install.yml
+# applies the Deployments (new image, replicas back) after the migration is
+# confirmed, which is also what keeps the old pods from coming back: the
+# Deployments stay at 0 replicas until then, also when the migration fails and
+# the next reconcile has to try again.
+#
+# Nothing is stopped when the image does not change, when no pod runs, or when
+# the new image has no migrations to run. When that cannot be determined, the
+# pods are stopped. The annotation _replicas_annotation keeps the replicas of
+# a stopped Deployment for apply_deployments.yml.
+#
+# Sets _migration_deferred, which makes resources_configuration.yml skip
+# apply_deployments.yml.
+
+- name: Apply the deployments right away unless the old pods are stopped below
+  ansible.builtin.set_fact:
+    _migration_deferred: false
+
+- name: Look up the web and task Deployments
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: "{{ ansible_operator_meta.name }}-{{ item }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+  loop:
+    - web
+    - task
+  register: _current_deployments
+
+# The Deployments that run another image than _image in their AWX container
+# (named like the Deployment), and that have pods or were stopped by an earlier
+# reconcile of this upgrade
+- name: Find the Deployments that run the old image
+  ansible.builtin.set_fact:
+    _old_image_deployments_json: >-
+      {%- set old = [] -%}
+      {%- for d in _current_deployments.results | map(attribute='resources') | flatten -%}
+      {%-   set c = d.spec.template.spec.containers | selectattr('name', 'equalto', d.metadata.name) | list -%}
+      {%-   if c | length and c[0].image != _image
+              and ((d.spec.replicas | default(0) | int) > 0 or (d.status.replicas | default(0) | int) > 0
+                   or _replicas_annotation in (d.metadata.annotations | default({}))) -%}
+      {%-     set _ = old.append(d) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ old | to_json }}
+
+- name: Read the Deployments that run the old image
+  ansible.builtin.set_fact:
+    _old_image_deployments: "{{ _old_image_deployments_json | from_json }}"
+
+- name: Stop the old pods before the migration
+  when: _old_image_deployments | length > 0
+  block:
+    # Django applies migrations with the Job's own (new) image; migrate --check
+    # exits with an error when some are pending
+    - name: Set the name of the Job that checks for pending migrations
+      ansible.builtin.set_fact:
+        _migration_check_job_name: >-
+          {{ ansible_operator_meta.name[:42] }}-migcheck-{{ ([ansible_operator_meta.name, _image] | to_json | hash('sha256'))[:10] }}
+
+    - name: Delete an earlier Job that checked for pending migrations
+      kubernetes.core.k8s:
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ ansible_operator_meta.namespace }}"
+        name: "{{ _migration_check_job_name }}"
+        state: absent
+        wait: true
+
+    - name: Create the Job that checks for pending migrations
+      kubernetes.core.k8s:
+        apply: true
+        definition: "{{ lookup('template', 'jobs/migration.yaml.j2') }}"
+      vars:
+        migration_job_name: "{{ _migration_check_job_name }}"
+        migration_job_check_only: true
+      register: _migration_check_created
+      ignore_errors: true
+
+    - name: Wait for the Job that checks for pending migrations
+      kubernetes.core.k8s_info:
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ ansible_operator_meta.namespace }}"
+        name: "{{ _migration_check_job_name }}"
+      register: _migration_check
+      until:
+        - _migration_check.resources | default([]) | length > 0
+        - >-
+          (_migration_check.resources[0].status.succeeded | default(0) | int) == 1
+          or (_migration_check.resources[0].status.failed | default(0) | int) > 0
+      retries: 120
+      delay: 5
+      ignore_errors: true
+      when: _migration_check_created is not failed
+
+    # Only a Job that succeeded means that there are no migrations to run. A
+    # failed Job (pending migrations, or no way to tell), one that did not
+    # finish, or one that could not be created, all stop the pods.
+    - name: Set whether the old pods have to be stopped
+      ansible.builtin.set_fact:
+        _migration_may_be_pending: >-
+          {{ not (_migration_check is succeeded
+                  and not (_migration_check.skipped | default(false))
+                  and (_migration_check.resources | default([]) | length) > 0
+                  and (_migration_check.resources[0].status.succeeded | default(0) | int) == 1) }}
+
+    - name: Delete the Job that checked for pending migrations
+      kubernetes.core.k8s:
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ ansible_operator_meta.namespace }}"
+        name: "{{ _migration_check_job_name }}"
+        state: absent
+
+    - name: Stop the old pods
+      when: _migration_may_be_pending | bool
+      block:
+        - name: Report that the old pods are stopped
+          ansible.builtin.debug:
+            msg: >-
+              The image changes to {{ _image }} and the external database may need migrations:
+              scaling down {{ _old_image_deployments | map(attribute='metadata.name') | join(', ') }}
+              until the migration is done.
+
+        # Keep the replicas of the first try: a Deployment that is already at 0
+        # because an earlier try failed has them in the annotation
+        - name: Keep the replicas of the Deployments
+          kubernetes.core.k8s:
+            state: patched
+            definition:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: "{{ item.metadata.name }}"
+                namespace: "{{ ansible_operator_meta.namespace }}"
+                annotations:
+                  "{{ _replicas_annotation }}": "{{ item.spec.replicas | default(0) | string }}"
+          loop: "{{ _old_image_deployments }}"
+          loop_control:
+            label: "{{ item.metadata.name }}"
+          when: _replicas_annotation not in (item.metadata.annotations | default({}))
+
+        # Pods can take their termination grace period (a task pod waits for
+        # its jobs) to end
+        - name: Scale down the Deployments of the old image
+          kubernetes.core.k8s_scale:
+            api_version: apps/v1
+            kind: Deployment
+            name: "{{ item.metadata.name }}"
+            namespace: "{{ ansible_operator_meta.namespace }}"
+            replicas: 0
+            wait: true
+            wait_timeout: "{{ (termination_grace_period_seconds | default(30) | int) + 300 }}"
+          loop: "{{ _old_image_deployments }}"
+          loop_control:
+            label: "{{ item.metadata.name }}"
+
+        - name: Apply the deployments after the migration
+          ansible.builtin.set_fact:
+            _migration_deferred: true

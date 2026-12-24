@@ -120,7 +120,13 @@
 
 - name: Migrate database to the latest schema
   include_tasks: migrate_schema.yml
-  when: awx_web_pod_name != ''
+  when: awx_web_pod_name != '' or _migration_deferred | default(false) | bool
+
+# The migration is confirmed (migrate_schema.yml fails the reconcile
+# otherwise): now the web and task pods of the new image can start
+- name: Apply the deployments that waited for the migration
+  include_tasks: apply_deployments.yml
+  when: _migration_deferred | default(false) | bool
 
 - name: Initialize Django
   include_tasks: initialize_django.yml

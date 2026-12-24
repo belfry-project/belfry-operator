@@ -1,0 +1,61 @@
+---
+
+name: Migration with an external database
+
+# Changes the image of an instance with an external PostgreSQL database
+# (tests/external-db/postgres.yaml, a plain PostgreSQL server in the cluster)
+# and checks that the old web and task pods are stopped before the migration
+# Job runs when migrations may be pending, that they stay stopped while the
+# migration fails and come back with their replicas when it succeeds, that
+# nothing is stopped without pending migrations, and that auto_upgrade: false
+# changes nothing.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/external-db/**'
+      - '.github/workflows/migration-external-db-test.yml'
+      - 'roles/installer/**'
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1.15.1
+        with:
+          cluster_name: external-db
+
+      - name: Deploy the operator built from this checkout
+        run: |
+          docker build --build-arg DEFAULT_AWX_VERSION=main -t belfry-operator:external-db-test .
+          kind load docker-image --name external-db belfry-operator:external-db-test
+          make deploy IMG=belfry-operator:external-db-test
+          kubectl -n awx rollout status deployment/awx-operator-controller-manager --timeout=10m
+
+      - name: Start the external PostgreSQL server
+        run: |
+          kubectl apply -f tests/external-db/postgres.yaml
+          kubectl -n awx rollout status deployment/external-pg --timeout=10m
+
+      - name: Change the image of an instance with an external database
+        run: tests/external-db/migration-test.sh 1.0.0 main
+
+      - name: Show the cluster state on failure
+        if: failure()
+        run: |
+          set -x
+          tail -60 /tmp/sampler.log || true
+          kubectl -n awx get awx,deployments,pods,jobs -o wide || true
+          kubectl -n awx get deployments -o yaml | grep -B2 -A3 replicas-before || true
+          kubectl -n awx get events --sort-by=.lastTimestamp | tail -100 || true
+          kubectl -n awx logs deployment/awx-operator-controller-manager -c awx-manager \
+            | grep -v -e '"logger":"proxy"' | tail -1500 || true
+          for job in $(kubectl -n awx get jobs -o name); do kubectl -n awx logs "$job" --tail=40 || true; done
