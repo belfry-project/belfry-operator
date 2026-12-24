@@ -1887,7 +1887,7 @@ spec:
                 default: 5
                 format: int32
               postgres_tcp_user_timeout:
-                description: Controls the number of milliseconds that transmitted data may remain unacknowledged before the connection to the database is closed (TCP_USER_TIMEOUT). It does not limit how long a query may run. Use 0 for the operating system default.
+                description: Controls the number of milliseconds that sent data may stay unacknowledged before the database connection is closed.
                 type: integer
                 default: 30000
                 format: int32
