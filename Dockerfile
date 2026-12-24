@@ -1,6 +1,6 @@
 # quay.io/operator-framework/ansible-operator rebuilt with current Go, Go modules,
 # UBI and Python packages: https://github.com/belfry-project/image-mirror
-FROM ghcr.io/belfry-project/ansible-operator:v1.42.3-belfry.1@sha256:1b9cfc6c8322d5ab994fc76b8373d448b634402bd5967077de5cfde4f179a4f2
+FROM ghcr.io/belfry-project/ansible-operator:v1.42.3-belfry.2@sha256:4108d22aa7f5d2e2ad94d9a0fe51acb870b99e5487fa4f351a337f9a0a07a4a4
 
 USER root
 RUN microdnf update -y && \
