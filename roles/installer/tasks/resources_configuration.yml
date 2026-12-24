@@ -263,68 +263,13 @@
   set_fact:
     _redis_image: "{{ _custom_redis_image | default(lookup('env', 'RELATED_IMAGE_AWX_REDIS')) | default(_default_redis_image, true) }}"
 
-- name: Apply deployment resources
-  k8s:
-    apply: yes
-    definition: "{{ lookup('template', 'deployments/{{ item }}.yaml.j2') }}"
-  loop:
-    - web
-    - task
-  register: this_deployment_result
+# With an external database, the pods that run the old image are stopped
+# before the migration Job starts (stop_old_pods_for_migration.yml). The
+# deployments are then applied by install.yml after the migration.
+- name: Stop the pods of the old image before migrating an external database
+  include_tasks: stop_old_pods_for_migration.yml
+  when: not managed_database | bool
 
-# The operator sets the replicas of the web Deployment from web_replicas, or
-# replicas when that is empty, unless web_manage_replicas is false. With zero
-# replicas no web pod ever becomes Running, so waiting for one below would
-# only fail the reconciliation after five minutes (and the next one would
-# succeed). The pods that are still shutting down are not used either.
-- name: Work out whether web pods are expected
-  set_fact:
-    _web_pods_expected: >-
-      {{ not (web_manage_replicas | bool
-              and (web_replicas if web_replicas != '' else replicas) != ''
-              and (web_replicas if web_replicas != '' else replicas) | int == 0) }}
-
-- name: Do not use a web pod when none is expected
-  set_fact:
-    awx_web_pod_name: ''
-  when: not _web_pods_expected | bool
-
-- block:
-    - name: Get the new resource pod information after updating resource.
-      k8s_info:
-        kind: Pod
-        namespace: '{{ ansible_operator_meta.namespace }}'
-        label_selectors:
-          - "app.kubernetes.io/name={{ ansible_operator_meta.name }}-web"
-          - "app.kubernetes.io/managed-by={{ deployment_type }}-operator"
-          - "app.kubernetes.io/component={{ deployment_type }}"
-        field_selectors:
-          - status.phase=Running
-      register: _new_pod
-      until:
-        - _new_pod['resources'] | length
-        - _new_pod['resources'] | rejectattr('metadata.deletionTimestamp', 'defined') | list | length
-      retries: 60
-      delay: 5
-
-    - name: Update new resource pod as a variable.
-      set_fact:
-        awx_web_pod: >-
-          {{ _new_pod['resources']
-             | rejectattr('metadata.deletionTimestamp', 'defined')
-             | sort(attribute='metadata.creationTimestamp')
-             | last | default({}) }}
-
-    - name: Update new resource pod name as a variable.
-      set_fact:
-        awx_web_pod_name: '{{ awx_web_pod["metadata"]["name"] | default("")}}'
-  when:
-    - this_deployment_result.changed
-    - _web_pods_expected | bool
-
-- name: Verify the resource pod name is populated.
-  assert:
-    that:
-      - awx_web_pod_name != ''
-    fail_msg: "Could not find the tower pod's name."
-  when: web_replicas | int > 0 or (web_replicas == '' and replicas > 0)
+- name: Apply the deployments
+  include_tasks: apply_deployments.yml
+  when: not _migration_deferred | default(false) | bool

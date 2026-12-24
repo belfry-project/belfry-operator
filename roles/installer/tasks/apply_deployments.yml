@@ -1,0 +1,111 @@
+---
+- name: Apply deployment resources
+  k8s:
+    apply: yes
+    definition: "{{ lookup('template', 'deployments/{{ item }}.yaml.j2') }}"
+  loop:
+    - web
+    - task
+  register: this_deployment_result
+
+# The operator sets the replicas of the web Deployment from web_replicas, or
+# replicas when that is empty, unless web_manage_replicas is false. With zero
+# replicas no web pod ever becomes Running, so waiting for one below would
+# only fail the reconciliation after five minutes (and the next one would
+# succeed). The pods that are still shutting down are not used either.
+- name: Work out whether web pods are expected
+  set_fact:
+    _web_pods_expected: >-
+      {{ not (web_manage_replicas | bool
+              and (web_replicas if web_replicas != '' else replicas) != ''
+              and (web_replicas if web_replicas != '' else replicas) | int == 0) }}
+
+- name: Do not use a web pod when none is expected
+  set_fact:
+    awx_web_pod_name: ''
+  when: not _web_pods_expected | bool
+
+- block:
+    - name: Get the new resource pod information after updating resource.
+      k8s_info:
+        kind: Pod
+        namespace: '{{ ansible_operator_meta.namespace }}'
+        label_selectors:
+          - "app.kubernetes.io/name={{ ansible_operator_meta.name }}-web"
+          - "app.kubernetes.io/managed-by={{ deployment_type }}-operator"
+          - "app.kubernetes.io/component={{ deployment_type }}"
+        field_selectors:
+          - status.phase=Running
+      register: _new_pod
+      until:
+        - _new_pod['resources'] | length
+        - _new_pod['resources'] | rejectattr('metadata.deletionTimestamp', 'defined') | list | length
+      retries: 60
+      delay: 5
+
+    - name: Update new resource pod as a variable.
+      set_fact:
+        awx_web_pod: >-
+          {{ _new_pod['resources']
+             | rejectattr('metadata.deletionTimestamp', 'defined')
+             | sort(attribute='metadata.creationTimestamp')
+             | last | default({}) }}
+
+    - name: Update new resource pod name as a variable.
+      set_fact:
+        awx_web_pod_name: '{{ awx_web_pod["metadata"]["name"] | default("")}}'
+  when:
+    - this_deployment_result.changed
+    - _web_pods_expected | bool
+
+- name: Verify the resource pod name is populated.
+  assert:
+    that:
+      - awx_web_pod_name != ''
+    fail_msg: "Could not find the tower pod's name."
+  when: web_replicas | int > 0 or (web_replicas == '' and replicas > 0)
+
+# A deployment that stop_old_pods_for_migration.yml scaled down keeps the
+# replicas it had in an annotation. A deployment whose replicas the operator
+# manages gets them from the template above; otherwise they are set again here.
+# An annotation that is left from an earlier reconcile is handled the same way.
+- name: Look up the web and task Deployments after applying them
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: "{{ ansible_operator_meta.name }}-{{ item }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+  loop:
+    - web
+    - task
+  register: _applied_deployments
+
+- name: Scale up the deployments that were scaled down for the migration
+  kubernetes.core.k8s_scale:
+    api_version: apps/v1
+    kind: Deployment
+    name: "{{ item.metadata.name }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+    replicas: "{{ item.metadata.annotations[_replicas_annotation] | int }}"
+  loop: "{{ _applied_deployments.results | map(attribute='resources') | flatten }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when:
+    - _replicas_annotation in (item.metadata.annotations | default({}))
+    - (item.spec.replicas | default(0) | int) == 0
+
+- name: Remove the annotation with the replicas before the migration
+  kubernetes.core.k8s:
+    state: patched
+    definition:
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: "{{ item.metadata.name }}"
+        namespace: "{{ ansible_operator_meta.namespace }}"
+        annotations:
+          "{{ _replicas_annotation }}": null
+  loop: "{{ _applied_deployments.results | map(attribute='resources') | flatten }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when: _replicas_annotation in (item.metadata.annotations | default({}))

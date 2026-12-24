@@ -20,7 +20,7 @@
          ([ansible_operator_meta.name, _image, awx_postgres_host, awx_postgres_port, awx_postgres_database]
           | to_json | hash('sha256'))[:10] }}
     migration_confirmed: false
-  when: awx_web_pod_name != ''
+  when: awx_web_pod_name != '' or _migration_deferred | default(false) | bool
 
 - block:
     - name: Look up any existing migration Job for this image
@@ -116,4 +116,4 @@
                'confirmed successful',
                'not confirmed successful - see migrate_result/migrate_watch_result for details') }}
 
-  when: awx_web_pod_name != ''
+  when: awx_web_pod_name != '' or _migration_deferred | default(false) | bool

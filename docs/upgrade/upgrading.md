@@ -45,4 +45,10 @@ What you need to do:
 
 External databases (a `postgres_configuration_secret` that is not of type `managed`) are not touched; you upgrade them yourself when you want to. The tests run on the version the operator deploys (18). See [Database configuration](../user-guide/database-configuration.md#postgresql-version).
 
+### Upgrading AWX with an external database
+
+When the image of an instance with an external database changes, the operator runs a Job with the new image that applies the database migrations. Before that, it runs the same Job with `awx-manage migrate --check` to see whether migrations are pending. If there are (or if that cannot be determined), it scales the web and task Deployments that still run the old image down to 0 replicas before the migration Job starts, so old pods do not read or write the schema while it changes. It remembers their replicas in the annotation `awx.ansible.com/replicas-before-migration`, applies the new Deployments after the migration succeeded, and sets the replicas again where the operator does not manage them (`web_manage_replicas` or `task_manage_replicas` false). AWX is unavailable from the moment the old pods are stopped until the new pods are ready.
+
+If the migration fails, the Deployments stay at 0 replicas (old image) and the operator retries; nothing starts on the half-migrated schema by itself. Look at the migration Job (`<name>-migration-<hash>`) and its logs, fix the cause (or restore the database snapshot you took before upgrading), and the next reconcile continues. When no migrations are pending, nothing is stopped and the pods are replaced as usual. With `auto_upgrade: false` an instance that exists is not changed at all. This is for external databases only; a managed database is already stopped for its own PostgreSQL upgrade.
+
 Backups made from a PostgreSQL 15 database, including backups made with awx-operator, can be restored with an AWXRestore: the operator restores them into a new PostgreSQL 18 database.

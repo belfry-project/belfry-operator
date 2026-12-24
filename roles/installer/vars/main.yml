@@ -24,3 +24,7 @@ _metrics_utility_cronjob_report_schedule: "{{ metrics_utility_cronjob_report_sch
 
 # version check
 gating_version: ''
+
+# Annotation on a web or task Deployment that was scaled down for the migration
+# of an external database, with the replicas it had
+_replicas_annotation: awx.ansible.com/replicas-before-migration
