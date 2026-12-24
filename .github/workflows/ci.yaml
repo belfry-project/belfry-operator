@@ -38,6 +38,11 @@ jobs:
         run: |
           yamllint .
 
+      # The kind cluster publishes port 80 of the runner; show who listens on
+      # 80 and 443 before it is created, for runs where binding a port fails
+      - name: Show what listens on ports 80 and 443
+        run: sudo ss -ltnp | grep -E ':(80|443)\s' || echo "nothing listens on 80 or 443"
+
       - name: Run Molecule
         env:
           MOLECULE_VERBOSITY: 3
