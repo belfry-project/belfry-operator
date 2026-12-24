@@ -159,6 +159,9 @@ spec:
                   properties:
                     lastTransitionTime:
                       type: string
+                    message:
+                      description: Why the restore failed or was refused, for the Failure condition
+                      type: string
                     reason:
                       type: string
                     status:
