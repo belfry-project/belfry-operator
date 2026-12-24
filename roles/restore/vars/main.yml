@@ -21,3 +21,4 @@ restore_target_unmanaged: false
 restore_target_id: ''
 restore_target_populated: false
 restore_target_own_retry: false
+restore_idled_instance: false

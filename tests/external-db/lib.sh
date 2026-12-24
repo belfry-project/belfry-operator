@@ -64,3 +64,28 @@ fail() {
 awx_tables() {
   psql_db "$1" "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'main\_%'"
 }
+
+# Wait until an AWXRestore is complete. Before it restores the data of an
+# external database, the instance it creates must not have any Deployment or
+# migration Job, so check at every poll that, if the instance has any, the
+# data is already in the database:
+# wait_for_restore RESTORE INSTANCE DATABASE ORGANIZATION
+wait_for_restore() {
+  local deadline=$((SECONDS + ${TIMEOUT:-900})) objects rows
+  while true; do
+    if [ "$(kubectl -n awx get awxrestore "$1" -o jsonpath='{.status.restoreComplete}' 2> /dev/null)" = true ]; then
+      echo "awxrestore/$1 is complete"
+      return 0
+    fi
+    objects="$(kubectl -n awx get deployments,jobs,pods -o name 2> /dev/null | grep -E "/$2-(web|task|migration)" || true)"
+    if [ -n "$objects" ]; then
+      rows="$(psql_db "$3" "SELECT count(*) FROM main_organization WHERE name = '$4'" 2> /dev/null || echo 0)"
+      [ "$rows" = 1 ] || fail "$objects exist for $2 before the data is in $3"
+    fi
+    if [ $SECONDS -gt $deadline ]; then
+      kubectl -n awx get awxrestore "$1" -o yaml >&2 || true
+      fail "awxrestore/$1 did not complete"
+    fi
+    sleep 1
+  done
+}

@@ -38,15 +38,34 @@
 
   - include_tasks: secrets.yml
 
+  - include_tasks: combine_spec.yml
+
+  # An external database is restored before the AWX resource exists: the
+  # installer would otherwise create the Deployments and run its migration Job
+  # against the database that is being restored. The operator creates a managed
+  # database itself, so that one is restored after the AWX resource.
+  - name: Restore an external database before the AWX resource is deployed
+    when: restore_target_unmanaged | bool
+    block:
+      - include_tasks: set_database_config.yml
+
+      - include_tasks: check_postgres_backup.yml
+
+      - include_tasks: postgres.yml
+        when: not postgres_skip_data | bool
+
   - include_tasks: deploy_awx.yml
 
-  - include_tasks: set_database_config.yml
+  - name: Restore the managed database after the AWX resource is deployed
+    when: not restore_target_unmanaged | bool
+    block:
+      - include_tasks: set_database_config.yml
 
-  - include_tasks: check_postgres_backup.yml
-    when: awx_postgres_type == 'unmanaged'
+      - include_tasks: check_postgres_backup.yml
+        when: awx_postgres_type == 'unmanaged'
 
-  - include_tasks: postgres.yml
-    when: not postgres_skip_data | bool or awx_postgres_type == 'managed'
+      - include_tasks: postgres.yml
+        when: not postgres_skip_data | bool or awx_postgres_type == 'managed'
 
   - name: Set flag signifying this restore was successful
     set_fact:
