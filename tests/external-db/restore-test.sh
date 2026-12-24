@@ -98,7 +98,7 @@ spec:
   spec_overrides:
     postgres_configuration_secret: dst-db
 YAML
-$upgrade/wait-for-status.sh awxrestore other-db restoreComplete true
+wait_for_restore other-db dst awx_dst safety-org
 [ "$(psql_db awx_dst "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data is not in the other database"
 psql_db awx_src "SELECT count(*) FROM survivor_marker" > /dev/null || fail "the original database was changed"
 [ "$(kubectl -n awx get secret dst-db -o jsonpath='{.data.database}' | base64 -d)" = awx_dst ] || fail "the secret in spec_overrides was replaced"
@@ -157,13 +157,28 @@ psql_db awx_dst_retry "CREATE TABLE IF NOT EXISTS main_left_behind (id int)"
 [ "$(awx_tables awx_dst_retry)" -gt 0 ] || fail "no AWX tables to retry over"
 # The same AWXRestore, now with the good backup: no confirmation is needed
 kubectl -n awx patch awxrestore retried --type merge -p "{\"spec\": {\"backup_dir\": \"$dir\"}}"
-$upgrade/wait-for-status.sh awxrestore retried restoreComplete true
+wait_for_restore retried dst awx_dst_retry safety-org
 [ "$(psql_db awx_dst_retry "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the retry did not restore the data"
 [ -z "$(psql_db awx_dst_retry "SELECT to_regclass('public.main_left_behind')")" ] || fail "the retry did not empty the database"
 $upgrade/wait-for-status.sh awx dst adminPasswordSecret
 $upgrade/delete-instance.sh dst
 
-echo "== Replace the original database on purpose, with confirmation"
+echo "== Replace the database of a running instance on purpose, with confirmation"
+# The instance runs against the database again. The restore idles it first, so
+# its operator does not scale the pods up or migrate while the data is replaced.
+db_secret src-db awx_src
+kubectl -n awx apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWX
+metadata:
+  name: src
+  namespace: awx
+spec:
+  service_type: ClusterIP
+  postgres_configuration_secret: src-db
+YAML
+$upgrade/wait-for-awx.sh "$image" src
+$upgrade/wait-for-status.sh awx src adminPasswordSecret
 kubectl apply -f - <<'YAML'
 apiVersion: awx.ansible.com/v1beta1
 kind: AWXRestore
@@ -171,13 +186,20 @@ metadata:
   name: overwrite
   namespace: awx
 spec:
-  deployment_name: dst
+  deployment_name: src
   backup_name: src-backup
   confirm_overwrite_external_database: true
 YAML
-$upgrade/wait-for-status.sh awxrestore overwrite restoreComplete true
+deadline=$((SECONDS + 1200))
+until [ "$(kubectl -n awx get awxrestore overwrite -o jsonpath='{.status.restoreComplete}')" = true ]; do
+  [ $SECONDS -lt $deadline ] || fail "the confirmed restore did not complete"
+  sleep 2
+done
 [ -z "$(psql_db awx_src "SELECT to_regclass('public.survivor_marker')")" ] || fail "the confirmed restore did not replace the database"
 [ "$(psql_db awx_src "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the confirmed restore did not restore the data"
-$upgrade/wait-for-status.sh awx dst adminPasswordSecret
+$upgrade/wait-for-awx.sh "$image" src
+$upgrade/wait-for-status.sh awx src adminPasswordSecret
+[ -z "$(kubectl -n awx get awx src -o jsonpath='{.spec.idle_deployment}')" ] || fail "the instance is still idle"
+kubectl -n awx rollout status deployment/src-web --timeout=15m
 
 echo "all checks passed"

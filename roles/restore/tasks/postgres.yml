@@ -23,6 +23,41 @@
         postgres_pod_name: "{{ postgres_pod['resources'][0]['metadata']['name'] }}"
   when: awx_postgres_type == 'managed'
 
+# An AWX resource of this name that already exists (a confirmed overwrite of
+# the database of a running instance) is idled first: its operator would
+# otherwise scale the pods up again, or run its migration Job, while the
+# database is restored. deploy_awx.yml lets it run again afterwards. Another
+# instance that uses the same database cannot be found from here: stop it
+# before the restore.
+- name: Look up an AWX resource of this name
+  kubernetes.core.k8s_info:
+    api_version: '{{ api_version }}'
+    kind: AWX
+    name: '{{ deployment_name }}'
+    namespace: '{{ ansible_operator_meta.namespace }}'
+  register: _existing_awx
+  when: awx_postgres_type == 'unmanaged'
+
+- name: Idle the AWX resource that uses the database
+  k8s:
+    state: patched
+    definition:
+      apiVersion: '{{ api_version }}'
+      kind: AWX
+      metadata:
+        name: '{{ deployment_name }}'
+        namespace: '{{ ansible_operator_meta.namespace }}'
+      spec:
+        idle_deployment: true
+  when:
+    - awx_postgres_type == 'unmanaged'
+    - _existing_awx.resources | default([]) | length > 0
+
+- name: Remember that the instance was idled
+  set_fact:
+    restore_idled_instance: >-
+      {{ awx_postgres_type == 'unmanaged' and (_existing_awx.resources | default([]) | length > 0) }}
+
 - name: Check for presence of AWX Deployment
   kubernetes.core.k8s_info:
     api_version: apps/v1

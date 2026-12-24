@@ -105,7 +105,7 @@ backup_dir: /backups/tower-openshift-backup-2021-04-02-03:25:08
 
 When the backed up installation used an external database (a `postgres_configuration_secret` of type `unmanaged`), the backup holds the connection to that database. The restore reads it from the backup, so by default it writes to **the database of the installation that was backed up**, even when the restored installation has another name or runs in another namespace or cluster.
 
-The restore therefore looks at the database before it changes anything (and before it applies any secret). If the database already has AWX tables, the restore stops and says why in the `Failure` condition and an event of the AWXRestore, and nothing has been changed:
+An external database is restored before the AWX resource of the restored instance is created, so that the operator does not start its Deployments or its migration Job against a database that is still being restored (the database it manages itself is restored after the AWX resource). The restore therefore looks at the database before it changes anything (and before it applies any secret). If the database already has AWX tables, the restore stops and says why in the `Failure` condition and an event of the AWXRestore, and nothing has been changed:
 
 ```bash
 $ kubectl get awxrestore restore1 -o jsonpath='{.status.conditions[?(@.type=="Failure")].message}'
@@ -142,7 +142,7 @@ You then have two options.
        postgres_configuration_secret: restored-postgres-configuration
    ```
 
-2. Replace the data in the database on purpose, for example to recover that installation. Stop everything that uses the database, make sure you have a copy of it, and set `confirm_overwrite_external_database: true`. **This is destructive: everything in the database is lost.** The restore ends the connections of the database user, removes the objects that the user owns and restores the backup.
+2. Replace the data in the database on purpose, for example to recover that installation. Stop everything that uses the database, make sure you have a copy of it, and set `confirm_overwrite_external_database: true`. **This is destructive: everything in the database is lost.** The restore ends the connections of the database user, removes the objects that the user owns and restores the backup. If an AWX resource with the name of `deployment_name` exists, the restore sets `idle_deployment: true` on it for the time of the restore, so that its operator neither scales its pods up nor runs a migration, and removes the flag afterwards. It cannot know about other AWX instances or tools that use the same database: stop those yourself (for example scale their web and task Deployments to 0, or set `idle_deployment: true`) before you confirm.
 
 An empty database needs no confirmation. Neither does a retry of the restore itself: the restore records the database it started to write to in `status.restoreDatabase`, and when a restore fails halfway (the database then has AWX tables), the next try of the same AWXRestore for that database empties it again. Changing the AWXRestore to point at another database starts the check again.
 
