@@ -364,7 +364,10 @@ jobs:
           DRY_RUN: ${{ needs.setup.outputs.dry_run }}
         run: |
           if [ "${SKIPPED}" = "true" ]; then
-            text="molecule and the upgrade test were skipped: ${RC_TAG} was released and tested at exactly the same commits in belfry-ee, belfry, belfry-operator and helm-charts, its release workflows succeeded, and the packages in the three images are the same as in ${RC_TAG} except for the version. The builds, attestations, SBOMs, scans and version checks ran."
+            text="molecule and the upgrade test were skipped: ${RC_TAG} was released and tested at exactly the same commits"
+            text+=" in belfry-ee, belfry, belfry-operator and helm-charts, its release workflows succeeded, and the packages"
+            text+=" in the three images are the same as in ${RC_TAG} except for the version."
+            text+=" The builds, attestations, SBOMs, scans and version checks ran."
           else
             text="molecule and the upgrade test ran against the release images."
           fi
