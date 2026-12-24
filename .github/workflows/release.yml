@@ -10,8 +10,17 @@ name: Release
 #   DEFAULT_AWX_VERSION and OPERATOR_VERSION set to the version;
 # - publishes ghcr.io/belfry-project/belfry-operator:<version> (and :latest for
 #   final releases) with provenance and SBOM attestations and a Trivy scan;
-# - runs molecule and the AWX 24.6.1 upgrade test against the release images;
+# - runs molecule and the AWX 24.6.1 upgrade test against the release images,
+#   at the same time as the image is published;
 # - attaches the rendered install manifest belfry-operator.yaml to the release.
+#
+# Those tests are skipped only for a final release (X.Y.Z) when a release
+# candidate of the same version was released and tested at exactly the same
+# commits in belfry-ee, belfry, belfry-operator and helm-charts, its release
+# workflows succeeded and the packages in the images (their SBOMs) are the same
+# as in the release candidate except for the version. In every other case, and
+# in a dry run, all tests run. Builds, attestations, SBOMs, scans and the
+# version checks always run. See RELEASING.md in belfry-project/.github.
 #
 # Run it manually with dry_run (the default) to do all of this from the
 # selected branch with the :release-test images of belfry, belfry-ee and the
@@ -52,6 +61,8 @@ jobs:
       dry_run: ${{ steps.version.outputs.dry_run }}
       image_tag: ${{ steps.version.outputs.image_tag }}
       awx_version: ${{ steps.version.outputs.awx_version }}
+      rc_equivalent: ${{ steps.rc.outputs.equivalent }}
+      rc_tag: ${{ steps.rc.outputs.rc_tag }}
     steps:
       - name: Determine the version
         id: version
@@ -104,6 +115,14 @@ jobs:
             # The belfry and belfry-ee tag the operator deploys by default
             echo "awx_version=${image_tag}"
           } | tee -a "$GITHUB_OUTPUT"
+
+      # Only a final release can reuse the tests of a release candidate
+      - name: Look for a release candidate at the same commits
+        id: rc
+        if: steps.version.outputs.dry_run != 'true' && !contains(steps.version.outputs.version, '-')
+        uses: belfry-project/.github/actions/rc-commits@main
+        with:
+          version: ${{ steps.version.outputs.version }}
 
       - name: Check that belfry and belfry-ee are published with this tag
         env:
@@ -188,11 +207,45 @@ jobs:
         ghcr.io/belfry-project/belfry-operator:${{ needs.setup.outputs.image_tag }}-amd64
         ghcr.io/belfry-project/belfry-operator:${{ needs.setup.outputs.image_tag }}-arm64
 
+  # Only when a release candidate was released at the same commits: compares
+  # the packages in the three images (their SBOMs) with those of the release
+  # candidate. The tests below are skipped only if nothing but the version
+  # differs; this job never fails because of a difference.
+  sbom-compare:
+    needs: [setup, build]
+    if: needs.setup.outputs.rc_equivalent == 'true'
+    name: Compare the packages with ${{ needs.setup.outputs.rc_tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      skip_tests: ${{ steps.compare.outputs.skip_tests }}
+    steps:
+      # The same SBOM the publish job attaches to the release (linux/amd64)
+      - name: Generate the SBOM of the operator image
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/belfry-operator:${{ needs.setup.outputs.image_tag }}-amd64
+          format: spdx-json
+          output-file: belfry-operator-final.spdx.json
+          upload-artifact: false
+
+      - name: Compare with the release candidate
+        id: compare
+        uses: belfry-project/.github/actions/rc-sbom@main
+        with:
+          version: ${{ needs.setup.outputs.version }}
+          rc_tag: ${{ needs.setup.outputs.rc_tag }}
+          operator_sbom: belfry-operator-final.spdx.json
+
   # Deploys Belfry with the operator built from the release tag with the same
   # DEFAULT_AWX_VERSION, and checks that it runs belfry:<version> and
-  # belfry-ee:<version> (molecule builds the operator itself).
+  # belfry-ee:<version> (molecule builds the operator itself, so it does not
+  # wait for the image to be published).
   molecule:
-    needs: [setup, publish]
+    needs: [setup, build, sbom-compare]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.sbom-compare.outputs.skip_tests != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     name: molecule ${{ matrix.ansible_args }}
@@ -241,16 +294,24 @@ jobs:
 
   # Upgrades AWX 24.6.1 (awx-operator 2.19.1) to this release with the
   # published operator image, and restores a 24.6.1 backup into it.
+  # The image is the one the publish job merges into the multi-arch image (the
+  # test runs on linux/amd64), so it does not wait for the publication.
   upgrade-test:
-    needs: [setup, publish]
+    needs: [setup, build, sbom-compare]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.sbom-compare.outputs.skip_tests != 'true' }}
     uses: ./.github/workflows/upgrade-test.yml
     with:
       ref: ${{ needs.setup.outputs.ref }}
-      operator_image: ghcr.io/belfry-project/belfry-operator:${{ needs.setup.outputs.image_tag }}
+      operator_image: ghcr.io/belfry-project/belfry-operator:${{ needs.setup.outputs.image_tag }}-amd64
       awx_version: ${{ needs.setup.outputs.awx_version }}
 
   manifests:
-    needs: [setup, publish, molecule, upgrade-test]
+    needs: [setup, publish, sbom-compare, molecule, upgrade-test]
+    # Both tests passed, or both were skipped because of the release candidate
+    if: >-
+      ${{ !cancelled() && needs.publish.result == 'success'
+      && ((needs.molecule.result == 'success' && needs.upgrade-test.result == 'success')
+      || (needs.sbom-compare.outputs.skip_tests == 'true' && needs.molecule.result == 'skipped' && needs.upgrade-test.result == 'skipped')) }}
     name: Install manifest
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -292,3 +353,34 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release upload "${VERSION}" --clobber belfry-operator.yaml belfry-operator.yaml.sha256
+
+      # Say in the release which tests ran, and why they were skipped if so
+      - name: Report which tests ran
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SKIPPED: ${{ needs.sbom-compare.outputs.skip_tests }}
+          RC_TAG: ${{ needs.setup.outputs.rc_tag }}
+          DRY_RUN: ${{ needs.setup.outputs.dry_run }}
+        run: |
+          if [ "${SKIPPED}" = "true" ]; then
+            text="molecule and the upgrade test were skipped: ${RC_TAG} was released and tested at exactly the same commits in belfry-ee, belfry, belfry-operator and helm-charts, its release workflows succeeded, and the packages in the three images are the same as in ${RC_TAG} except for the version. The builds, attestations, SBOMs, scans and version checks ran."
+          else
+            text="molecule and the upgrade test ran against the release images."
+          fi
+          echo "${text}"
+          echo "${text}" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${DRY_RUN}" != "true" ]; then
+            gh release view "${VERSION}" --json body --jq .body > body.md
+            python3 - body.md "${text}" <<'EOF'
+          import re, sys
+
+          path, text = sys.argv[1:3]
+          body = open(path).read().rstrip('\n')
+          section = f'<!-- belfry-release:tests -->\n## Tests\n\n{text}\n<!-- /belfry-release:tests -->'
+          pattern = re.compile(r'<!-- belfry-release:tests -->.*?<!-- /belfry-release:tests -->', re.S)
+          body = pattern.sub(lambda _: section, body) if pattern.search(body) else f'{body}\n\n{section}'
+          open(path, 'w').write(body + '\n')
+          EOF
+            gh release edit "${VERSION}" --notes-file body.md
+          fi

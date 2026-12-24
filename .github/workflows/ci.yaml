@@ -13,7 +13,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request that only changes documentation runs only the docs build
+  # (nox-sessions); everything else runs on every other change, and on main.
+  # Skipped jobs count as passed, so no check can stay pending.
+  changes:
+    runs-on: ubuntu-latest
+    name: changed files
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          code=true
+          if [ "${EVENT}" = pull_request ]; then
+            files=$(gh api --paginate "repos/${REPO}/pulls/${PR}/files" --jq '.[] | .filename, (.previous_filename // empty)')
+            echo "Changed files:"
+            echo "${files}"
+            # Only documentation: docs/, Markdown files in any directory, the mkdocs config
+            if [ -n "${files}" ] && ! echo "${files}" | grep -qvE '^(docs/|mkdocs\.yml$|[^ ]*\.md$)'; then
+              code=false
+            fi
+          fi
+          echo "Run the tests: ${code}"
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+
   molecule:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     name: molecule
     strategy:
@@ -67,6 +101,8 @@ jobs:
           name: awx_operator_molecule_test
           path: ${{ env.DEBUG_OUTPUT_DIR }}
   no-log:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout sources
@@ -82,6 +118,8 @@ jobs:
             exit 1
           fi
   image-cve-check:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Fails when the image has critical or high vulnerabilities that :main
     # does not have; accepted ones are listed in .trivyignore.yaml
     runs-on: ubuntu-latest
