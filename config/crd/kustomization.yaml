@@ -7,3 +7,11 @@ resources:
 - bases/awx.ansible.com_awxrestores.yaml
 - bases/awx.ansible.com_awxmeshingresses.yaml
 #+kubebuilder:scaffold:crdkustomizeresource
+
+# Deleting a CRD deletes every resource of its kind in the cluster, so these
+# objects must survive helm uninstall, an Argo CD prune or sync policy, and a
+# kustomize overlay that drops them. Helm never deletes crds/ itself; Argo CD
+# and kustomize users render the CRDs as normal resources.
+commonAnnotations:
+  helm.sh/resource-policy: keep
+  argocd.argoproj.io/sync-options: Prune=false,Delete=false
