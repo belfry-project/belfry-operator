@@ -1,0 +1,15 @@
+---
+- name: Get the AWX ConfigMap with the web server settings
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: ConfigMap
+    name: example-awx-awx-configmap
+    namespace: '{{ namespace }}'
+  register: web_configmap
+
+- name: Assert that a web request may take as long as in AWX 24.6.1 (120 seconds)
+  ansible.builtin.assert:
+    that:
+      - "'uwsgi_read_timeout 120s;' in web_configmap.resources[0].data['nginx_conf']"
+      - web_configmap.resources[0].data['uwsgi_conf'] is search('harakiri = 115\n')
+    fail_msg: The default time limit of a web request is not 120 seconds (NGINX) and 115 seconds (uWSGI)

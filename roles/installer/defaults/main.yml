@@ -524,7 +524,11 @@ host_aliases: ''
 receptor_log_level: info
 
 # common default values
-client_request_timeout: 30
+# The time a web request may take, in seconds. 120 is the limit of AWX 24.6.1.
+# The annotation aap.ansible.io/client-request-timeout on the AWX resource
+# (for example 300s) changes it. uWSGI stops the request a little earlier than
+# NGINX, so that the reason ends up in the log of the web container.
+client_request_timeout: 120
 
 # UWSGI default values
 uwsgi_processes: 5
@@ -533,7 +537,7 @@ uwsgi_processes: 5
 # Also see https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/#enabling-unsafe-sysctls for how
 # to allow setting this sysctl, which requires kubelet configuration to add to allowlist
 uwsgi_listen_queue_size: 128
-uwsgi_timeout: "{{ (([(client_request_timeout | int), 10] | max) / 3) | int }}"
+uwsgi_timeout: "{{ (nginx_read_timeout | int) - ([5, (nginx_read_timeout | int) // 10] | min) }}"
 uwsgi_timeout_grace_period: 2
 
 
@@ -543,7 +547,7 @@ nginx_worker_connections: "{{ uwsgi_listen_queue_size }}"
 nginx_worker_cpu_affinity: 'auto'
 nginx_listen_queue_size: "{{ uwsgi_listen_queue_size }}"
 nginx_client_max_body_size: 5
-nginx_read_timeout: "{{ (([(client_request_timeout | int), 10] | max) / 2) | int }}" # used in nginx config
+nginx_read_timeout: "{{ [(client_request_timeout | int), 10] | max }}" # used in nginx config
 
 extra_settings_files: {}
 

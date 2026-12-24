@@ -94,6 +94,7 @@ nav:
       - user-guide/advanced-configuration/csrf-cookie-secure-setting.md
       - user-guide/advanced-configuration/session-cookie-secure-setting.md
       - user-guide/advanced-configuration/extra-settings.md
+      - user-guide/advanced-configuration/web-request-timeout.md
       - user-guide/advanced-configuration/no-log.md
       - user-guide/advanced-configuration/auto-upgrade.md
       - user-guide/advanced-configuration/service-account.md
