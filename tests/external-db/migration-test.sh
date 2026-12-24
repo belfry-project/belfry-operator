@@ -119,6 +119,10 @@ awk -F'\t' '$4 < 2 || $5 < 2 || $6 > 0 {bad = 1} END {exit bad}' "$sampler_log" 
 echo "== Image change with a pending migration that fails: the old pods stay stopped"
 # A migration that is pending and can run again: the last data migration of conf
 psql_db awx_mig "DELETE FROM django_migrations WHERE app = 'conf' AND name = '0016_remove_tacacs_plus_auth_conf'"
+# A migration Job that succeeded for an image stays and counts as "migrated" for
+# that image (its name is a hash of the image). The database was changed behind
+# the operator's back, so remove the finished Jobs, as a clean-up would.
+kubectl -n awx get jobs -o name | grep '/mig-migration-' | xargs -r kubectl -n awx delete --wait
 # Make the migration fail
 psql_db postgres "ALTER ROLE awx SET default_transaction_read_only = on"
 start_sampler
