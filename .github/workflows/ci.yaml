@@ -70,5 +70,21 @@ jobs:
             echo "${no_log}"
             exit 1
           fi
+  image-cve-check:
+    # Fails when the image has critical or high vulnerabilities that :main
+    # does not have; accepted ones are listed in .trivyignore.yaml
+    runs-on: ubuntu-latest
+    name: image vulnerabilities
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: make docker-build IMG=belfry-operator:ci
+
+      - name: Check for new vulnerabilities
+        uses: belfry-project/.github/actions/image-cve-diff@main
+        with:
+          image: belfry-operator:ci
+          base: ghcr.io/belfry-project/belfry-operator:main
   nox-sessions:
     uses: ./.github/workflows/reusable-nox.yml
