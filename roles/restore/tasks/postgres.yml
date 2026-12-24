@@ -135,6 +135,24 @@
     - "{{ deployment_name }}-web"
   when: this_deployment['resources'] | length
 
+# A Deployment counts as scaled down while its pods are still ending: they keep
+# writing to the database until then
+- name: Wait until the pods of the instance have ended
+  kubernetes.core.k8s_info:
+    kind: Pod
+    namespace: "{{ ansible_operator_meta.namespace }}"
+    label_selectors:
+      - "app.kubernetes.io/name={{ item }}"
+  register: _ending_pods
+  until:
+    - _ending_pods is succeeded
+    - _ending_pods.resources | rejectattr('status.phase', 'in', ['Succeeded', 'Failed']) | list | length == 0
+  delay: 5
+  retries: "{{ (((spec.termination_grace_period_seconds | default(30) | int) + 300) / 5) | int }}"
+  loop:
+    - "{{ deployment_name }}-task"
+    - "{{ deployment_name }}-web"
+
 - name: Set resolvable_db_host
   set_fact:
     resolvable_db_host: '{{ (awx_postgres_type == "managed") | ternary(awx_postgres_host + "." + ansible_operator_meta.namespace + ".svc." + cluster_name, awx_postgres_host) }}'  # yamllint disable-line rule:line-length
