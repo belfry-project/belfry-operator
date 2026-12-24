@@ -254,6 +254,23 @@
     - task
   register: this_deployment_result
 
+# The operator sets the replicas of the web Deployment from web_replicas, or
+# replicas when that is empty, unless web_manage_replicas is false. With zero
+# replicas no web pod ever becomes Running, so waiting for one below would
+# only fail the reconciliation after five minutes (and the next one would
+# succeed). The pods that are still shutting down are not used either.
+- name: Work out whether web pods are expected
+  set_fact:
+    _web_pods_expected: >-
+      {{ not (web_manage_replicas | bool
+              and (web_replicas if web_replicas != '' else replicas) != ''
+              and (web_replicas if web_replicas != '' else replicas) | int == 0) }}
+
+- name: Do not use a web pod when none is expected
+  set_fact:
+    awx_web_pod_name: ''
+  when: not _web_pods_expected | bool
+
 - block:
     - name: Get the new resource pod information after updating resource.
       k8s_info:
@@ -285,6 +302,7 @@
         awx_web_pod_name: '{{ awx_web_pod["metadata"]["name"] | default("")}}'
   when:
     - this_deployment_result.changed
+    - _web_pods_expected | bool
 
 - name: Verify the resource pod name is populated.
   assert:
