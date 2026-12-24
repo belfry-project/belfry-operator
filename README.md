@@ -7,6 +7,8 @@ A Kubernetes operator for [Belfry](https://github.com/belfry-project/belfry), th
 
 The Belfry Operator is meant to be deployed in your Kubernetes cluster(s) and can be used to install and manage the lifecycle of a Belfry instance in the same namespace. It is a continuation of the [AWX Operator](https://github.com/ansible/awx-operator), and keeps its resources: instances are still described by `AWX`, `AWXBackup` and `AWXRestore` resources in the `awx.ansible.com` API group, so installations made with awx-operator can switch to belfry-operator.
 
+**Coming from AWX 24.6.1? [Read what changes](https://belfry-project.github.io/docs/changes-since-awx/)**: what you gain, what works differently, what is missing, and what to do before you move.
+
 Images: `ghcr.io/belfry-project/belfry-operator`. A Helm chart is available in [belfry-project/helm-charts](https://github.com/belfry-project/helm-charts).
 
 ## Documentation
