@@ -25,11 +25,11 @@ spec:
             - name: POSTGRESQL_USER
               value: awx
             - name: POSTGRESQL_PASSWORD
-              value: external-pg15-test-password
+              value: external-pg-test-password
             - name: POSTGRESQL_DATABASE
               value: awx_unused
             - name: POSTGRESQL_ADMIN_PASSWORD
-              value: external-pg15-admin-password
+              value: external-pg-admin-password
           ports:
             - containerPort: 5432
           readinessProbe:

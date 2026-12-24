@@ -51,8 +51,10 @@
 
     - name: Set whether the database user may drop and create the database
       set_fact:
-        _may_create_db: "{{ _drop_privileges.rc == 0 and (_drop_privileges.stdout | trim).split(' ')[0] == 'true' }}"
-        _may_drop_db: "{{ _drop_privileges.rc == 0 and (_drop_privileges.stdout | trim).split(' ')[1] | default('') in ['true', 'missing'] }}"
+        _may_create_db: "{{ _drop_privileges.rc | default(1) | int == 0 and (_drop_privileges.stdout | default('') | trim).split(' ')[0] == 'true' }}"
+        _may_drop_db: >-
+          {{ _drop_privileges.rc | default(1) | int == 0
+             and (_drop_privileges.stdout | default('') | trim).split(' ')[1] | default('') in ['true', 'missing'] }}
 
     - name: Refuse force_drop_db without the privileges
       when: not (_may_create_db | bool and _may_drop_db | bool)
@@ -62,8 +64,10 @@
             error_msg: >-
               force_drop_db needs a database user that has CREATEDB (or is a superuser) and owns the database
               {{ awx_postgres_database }}, to drop it and create it again; user {{ awx_postgres_user }}
-              {{ 'could not be checked: ' ~ (_drop_privileges.stderr | default('') | trim)
-                 if _drop_privileges.rc != 0
+              {{ 'could not be checked: ' ~ ((_drop_privileges.stderr | default(_drop_privileges.msg | default('')) | string | trim)
+                                              | replace(awx_postgres_pass, '***') if awx_postgres_pass | length > 0
+                                              else (_drop_privileges.stderr | default(_drop_privileges.msg | default('')) | string | trim))
+                 if _drop_privileges.rc | default(1) | int != 0
                  else ('has no CREATEDB' if not _may_create_db | bool else 'does not own the database') }}.
               Nothing was written to the database. Without force_drop_db the restore empties the database itself
               and needs neither privilege.
@@ -329,19 +333,37 @@
       no_log: "{{ no_log }}"
 
     # The task above hides its output (no_log), as it holds the password. The
-    # message is the last lines of the error output with the password replaced
+    # message goes into the status of the AWXRestore, which more people can
+    # read, so it only holds the error lines (ERROR:, FATAL:, pg_restore: error:,
+    # psql: error:), no CONTEXT, DETAIL or QUERY lines (they quote rows of the
+    # data), with the password and the values that errors quote replaced, cut
+    # to 300 characters after that.
     - name: Fail with the error of the restore
       vars:
         _restore_error_lines: >-
-          {{ (data_migration.stderr_lines | default([]))[-15:]
+          {%- set pass = awx_postgres_pass -%}
+          {%- set raw = (data_migration.stderr_lines | default([])) -%}
+          {%- set lines = raw | map('replace', pass, '***') | list if pass | length > 0 else raw -%}
+          {{ lines
+             | select('search', '(ERROR|FATAL):|pg_restore: error:|psql: error:')
+             | map('regex_replace', '(invalid input syntax for [^:]+): ".*"', '\1: "***"')
+             | map('regex_replace', '(invalid byte sequence for encoding "[^"]*"): .*', '\1: ***')
+             | map('regex_replace', '(value )"[^"]*"', '\1"***"')
+             | map('regex_replace', '(Key )\(.*\)=\(.*\)', '\1(***)=(***)')
              | map('truncate', 300, true, '...')
-             | map('replace', awx_postgres_pass, '***') | list
-             if awx_postgres_pass | length > 0 else [] }}
+             | list | to_json }}
+        _restore_error_msg: >-
+          {{ (data_migration.msg | default('') | string | replace(awx_postgres_pass, '***')
+              if awx_postgres_pass | length > 0 else data_migration.msg | default('')) }}
       ansible.builtin.fail:
         msg: >-
-          Restoring the database {{ awx_postgres_database }} failed with exit code {{ data_migration.rc }}.
-          The last lines of the error output, with the password replaced:
-          {{ _restore_error_lines | join(' | ') }}
+          Restoring the database {{ awx_postgres_database }} failed with exit code {{ data_migration.rc | default('unknown') }}.
+          {% if (_restore_error_lines | from_json) | length > 0 -%}
+          The last error lines of the output, with the password and quoted values replaced:
+          {{ (_restore_error_lines | from_json)[-10:] | join(' | ') }}
+          {%- else -%}
+          There are no error lines in the output; {{ _restore_error_msg }}
+          {%- endif %}
       when: data_migration.rc | default(1) | int != 0
 
   always:
