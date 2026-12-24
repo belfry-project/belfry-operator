@@ -144,8 +144,7 @@
       awx.awx.job_launch:
         name: Demo Job Template
         wait: yes
-        validate_certs: no
-        controller_host: localhost/awx/
+        controller_host: http://localhost/awx/
         controller_username: admin
         controller_password: "{{ admin_pw_secret.resources[0].data.password | b64decode }}"
 
