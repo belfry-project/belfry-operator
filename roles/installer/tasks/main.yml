@@ -25,7 +25,7 @@
 
 - name: client_request_timeout has been changed
   debug:
-    msg: "client_request_timeout's default 30s value has been overriden by the annotation 'aap.ansible.io/client-request-timeout' to {{ client_request_timeout }}s"
+    msg: "client_request_timeout's default 120s value has been overridden by the annotation 'aap.ansible.io/client-request-timeout' to {{ client_request_timeout }}s"
   when: client_request_timeout_overidden | default(false)
 
 - name: Check for presence of old awx Deployment
