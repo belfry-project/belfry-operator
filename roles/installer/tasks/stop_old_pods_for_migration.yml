@@ -145,8 +145,6 @@
             label: "{{ item.metadata.name }}"
           when: _replicas_annotation not in (item.metadata.annotations | default({}))
 
-        # Pods can take their termination grace period (a task pod waits for
-        # its jobs) to end
         - name: Scale down the Deployments of the old image
           kubernetes.core.k8s_scale:
             api_version: apps/v1
@@ -156,6 +154,26 @@
             replicas: 0
             wait: true
             wait_timeout: "{{ (termination_grace_period_seconds | default(30) | int) + 300 }}"
+          loop: "{{ _old_image_deployments }}"
+          loop_control:
+            label: "{{ item.metadata.name }}"
+
+        # A Deployment counts as scaled down while its pods are still ending
+        # (up to their termination grace period, a task pod waits for its jobs):
+        # they keep writing to the database until then. When they do not end
+        # in time, the run fails before the migration starts and is retried.
+        - name: Wait until the pods of the old image have ended
+          kubernetes.core.k8s_info:
+            kind: Pod
+            namespace: "{{ ansible_operator_meta.namespace }}"
+            label_selectors:
+              - "app.kubernetes.io/name={{ item.metadata.name }}"
+          register: _old_pods
+          until:
+            - _old_pods is succeeded
+            - _old_pods.resources | rejectattr('status.phase', 'in', ['Succeeded', 'Failed']) | list | length == 0
+          delay: 5
+          retries: "{{ (((termination_grace_period_seconds | default(30) | int) + 300) / 5) | int }}"
           loop: "{{ _old_image_deployments }}"
           loop_control:
             label: "{{ item.metadata.name }}"
