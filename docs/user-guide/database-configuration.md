@@ -53,6 +53,20 @@ spec:
   postgres_configuration_secret: <name-of-your-secret>
 ```
 
+### Connection timeouts
+
+All AWX database connections (web, task, callback receiver, heartbeat and the listener) use these client-side options, so that a silently dropped network path, for example during a cloud database failover, is noticed in about 30 seconds instead of after roughly 15 minutes:
+
+| Name                      | Description                                                                                                         | Default |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------- |
+| postgres_keepalives       | Use TCP keepalives                                                                                                  | `true`  |
+| postgres_keepalives_idle  | Seconds of inactivity before a keepalive is sent                                                                    | `5`     |
+| postgres_keepalives_interval | Seconds before an unanswered keepalive is retransmitted | `5`     |
+| postgres_keepalives_count | Lost keepalives before the connection is considered dead                                                            | `5`     |
+| postgres_tcp_user_timeout | Milliseconds that sent data may stay unacknowledged before the connection is closed (`0` is the operating system default) | `30000` |
+
+The connection attempt itself times out after 10 seconds (`connect_timeout`). `tcp_user_timeout` only concerns data the database has not acknowledged, so a long-running query is not interrupted. The options apply to TCP connections only and do not affect `sslmode` or `target_session_attrs`. To change anything else, set `DATABASES` in `extra_settings`, which is applied after these settings.
+
 ## Migrating data from an old AWX instance
 
 For instructions on how to migrate from an older version of AWX, see [migration.md](../migration/migration.md).
