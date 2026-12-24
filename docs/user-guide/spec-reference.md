@@ -120,6 +120,7 @@ To see the text from the CRD on your cluster, run for example `kubectl explain a
 | `postgres_selector` | string | not set | nodeSelector for the Postgres pods | [assigning awx pods to specific nodes](advanced-configuration/assigning-awx-pods-to-specific-nodes.md) |
 | `postgres_storage_class` | string | not set | Storage class to use for the PostgreSQL PVC | [database configuration](database-configuration.md) |
 | `postgres_storage_requirements` | object | `{requests: {storage: 8Gi}}` | Storage requirements for the PostgreSQL container | [database configuration](database-configuration.md) |
+| `postgres_tcp_user_timeout` | integer | `30000` | Controls the number of milliseconds that sent data may stay unacknowledged before the database connection is closed. | [database configuration](database-configuration.md) |
 | `postgres_tolerations` | string | not set | node tolerations for the Postgres pods | [assigning awx pods to specific nodes](advanced-configuration/assigning-awx-pods-to-specific-nodes.md) |
 | `projects_existing_claim` | string | not set | PersistentVolumeClaim to mount /var/lib/projects directory | [persisting projects directory](advanced-configuration/persisting-projects-directory.md) |
 | `projects_persistence` | boolean | `false` | Whether or not the /var/lib/projects directory will be persistent | [persisting projects directory](advanced-configuration/persisting-projects-directory.md) |
@@ -238,9 +239,10 @@ To see the text from the CRD on your cluster, run for example `kubectl explain a
 | `backup_pvc_namespace` | string | set by the operator | (Deprecated) Namespace the PVC is in |  |
 | `backup_source` | string | not set | Backup source Allowed: `Backup CR`, `PVC`. |  |
 | `cluster_name` | string | `cluster.local` | Cluster name |  |
+| `confirm_overwrite_external_database` | boolean | `false` | Allow the restore to replace everything in an external database that already contains AWX tables. Without it, such a restore stops before it changes anything and says why in the status. The database is the one in spec_overrides.postgres_configuration_secret, or else the one in the backup, which is the database of the installation that was backed up. Not needed for an empty database, or to retry this restore. DESTRUCTIVE, USE WITH CAUTION! |  |
 | `db_management_pod_node_selector` | string | not set | nodeSelector for the Postgres pods to backup |  |
 | `deployment_name` (required) | string | not set | Name of the restored deployment. This should be different from the original deployment name if the original deployment still exists. |  |
-| `force_drop_db` | boolean | `false` | Drop and recreate an external database before restoring. The operator always does this for the database it manages. USE WITH CAUTION! |  |
+| `force_drop_db` | boolean | `false` | Drop and recreate an external database before restoring, instead of emptying its AWX objects. The operator always does this for the database it manages. This does not confirm the replacement of a database that has data, see confirm_overwrite_external_database. USE WITH CAUTION! |  |
 | `image_pull_policy` | string | `IfNotPresent` | The image pull policy Allowed: `Always`, `always`, `Never`, `never`, `IfNotPresent`, `ifnotpresent`. | [deploying a specific version of awx](advanced-configuration/deploying-a-specific-version-of-awx.md) |
 | `no_log` | boolean | `true` | Configure no_log for no_log tasks | [no log](advanced-configuration/no-log.md) |
 | `postgres_image` | string | not set | Registry path to the PostgreSQL container to use | [database configuration](database-configuration.md) |
