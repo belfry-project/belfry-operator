@@ -44,6 +44,8 @@ spec:
   deployment_name: src
 YAML
 $upgrade/wait-for-status.sh awxbackup src-backup backupDirectory
+# Data that is not in the backup: a restore over this database removes it
+psql_awx awx_src "CREATE TABLE after_backup_marker (id int)"
 # Nothing may use the database when it is restored over
 $upgrade/delete-instance.sh src
 
@@ -81,7 +83,7 @@ spec:
   force_drop_db: true
 YAML
 wait_for_failure awxrestore refused-force "already has"
-psql_db awx_src "SELECT count(*) FROM survivor_marker" > /dev/null || fail "the database was changed"
+psql_db awx_src "SELECT count(*) FROM after_backup_marker" > /dev/null || fail "the database was changed"
 kubectl -n awx delete awxrestore refused-force --wait
 
 echo "== Restore into another, empty database"
@@ -195,7 +197,8 @@ until [ "$(kubectl -n awx get awxrestore overwrite -o jsonpath='{.status.restore
   [ $SECONDS -lt $deadline ] || fail "the confirmed restore did not complete"
   sleep 2
 done
-[ -z "$(psql_db awx_src "SELECT to_regclass('public.survivor_marker')")" ] || fail "the confirmed restore did not replace the database"
+[ -z "$(psql_db awx_src "SELECT to_regclass('public.after_backup_marker')")" ] || fail "the confirmed restore did not replace the database"
+[ -n "$(psql_db awx_src "SELECT to_regclass('public.survivor_marker')")" ] || fail "the confirmed restore did not restore the table of the backup"
 [ "$(psql_db awx_src "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the confirmed restore did not restore the data"
 $upgrade/wait-for-awx.sh "$image" src
 $upgrade/wait-for-status.sh awx src adminPasswordSecret
