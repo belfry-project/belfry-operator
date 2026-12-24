@@ -138,8 +138,8 @@
               metadata:
                 name: "{{ item.metadata.name }}"
                 namespace: "{{ ansible_operator_meta.namespace }}"
-                annotations:
-                  "{{ _replicas_annotation }}": "{{ item.spec.replicas | default(0) | string }}"
+                # a dictionary key is not templated, so build the dictionary
+                annotations: "{{ {_replicas_annotation: (item.spec.replicas | default(0) | string)} }}"
           loop: "{{ _old_image_deployments }}"
           loop_control:
             label: "{{ item.metadata.name }}"
