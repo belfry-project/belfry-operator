@@ -4,7 +4,7 @@ Sometimes you might need to use [HostAliases](https://kubernetes.io/docs/tasks/n
 
 | Name         | Description           | Default |
 | ------------ | --------------------- | ------- |
-| host_aliases | A list of HostAliases | None    |
+| host_aliases | A list of HostAliases | Not set |
 
 Example of customization could be:
 

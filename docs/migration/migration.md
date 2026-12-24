@@ -1,12 +1,12 @@
 # Migrating data from an old AWX instance
 
-To migrate data from an older AWX installation, you must provide some information via Secrets.
+To migrate data from an older AWX installation, you must provide some information via Secrets. This page describes how to point a new instance at the old database. To switch an existing AWX installation to Belfry in place, follow [Migrating from AWX](https://belfry-project.github.io/docs/migrate/). To upgrade from an earlier belfry-operator or awx-operator release, see [Upgrading](../upgrade/upgrading.md).
 
 ## Creating Secrets for Migration
 
 ### Secret Key
 
-You can find your old secret key in the inventory file you used to deploy AWX in releases prior to version 18.
+You need the secret key of the old installation. It encrypts the credentials stored in the database, so without it the migrated credentials cannot be decrypted. For an installation made with awx-operator, it is in the secret `<old-name>-secret-key` (key `secret_key`). For an installation made with the old installer (AWX releases before 18), it is in the inventory file you used to deploy AWX.
 
 ```yaml
 apiVersion: v1
@@ -51,9 +51,9 @@ It is strongly recommended to backup your database beforehand.
 
 The postgresql pod for the old deployment is used when streaming data to the new postgresql pod.  If your postgresql pod has a custom label, you can pass that via the `postgres_label_selector` variable to make sure the postgresql pod can be found.
 
-## Deploy AWX
+## Create the Belfry instance
 
-When you apply your AWX object, you must specify the name to the database secret you created above:
+When you apply your AWX resource, you must specify the name to the database secret you created above:
 
 ```yaml
 apiVersion: awx.ansible.com/v1beta1
@@ -65,9 +65,10 @@ spec:
   secret_key_secret: <resourcename>-secret-key
   ...
 ```
-### Exclude postgreSQL tables during migration (optional)
 
-Use the `pg_dump_suffix` parameter under `AWX.spec` to customize the pg_dump command that will execute during migration. This variable will append your provided pg_dump parameters to the end of the 'standard' command. For example, to exclude the data from 'main_jobevent' and 'main_job' to decrease the size of the backup use:
+### Exclude PostgreSQL tables during migration (optional)
+
+Use the `pg_dump_suffix` parameter under `spec` to customize the pg_dump command that will execute during migration. This variable will append your provided pg_dump parameters to the end of the 'standard' command. For example, to exclude the data from 'main_jobevent' and 'main_job' to decrease the size of the backup use:
 
 ```
 pg_dump_suffix: "--exclude-table-data 'main_jobevent*' --exclude-table-data 'main_job'"

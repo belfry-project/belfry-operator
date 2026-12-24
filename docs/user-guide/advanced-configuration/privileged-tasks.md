@@ -9,10 +9,10 @@ spec:
   task_privileged: true
 ```
 
-If you are attempting to do this on an OpenShift cluster, you will need to grant the `awx` ServiceAccount the `privileged` SCC, which can be done with:
+If you are attempting to do this on an OpenShift cluster, you will need to grant the ServiceAccount of the instance the `privileged` SCC. The ServiceAccount has the name of the AWX resource (`<name>`). For example for `awx-demo`:
 
 ```sh
-oc adm policy add-scc-to-user privileged -z awx
+oc adm policy add-scc-to-user privileged -z awx-demo
 ```
 
 Again, this is the most relaxed SCC that is provided by OpenShift, so be sure to familiarize yourself with the security concerns that accompany this action.

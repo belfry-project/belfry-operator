@@ -1,12 +1,12 @@
 # Service Account
 
-If you need to modify some `ServiceAccount` proprieties
+If you need to set annotations on the `ServiceAccount` of the instance (named `<name>`):
 
 | Name                        | Description                       | Default |
 | --------------------------- | --------------------------------- | ------- |
-| service_account_annotations | Annotations to the ServiceAccount | ''      |
+| service_account_annotations | Annotations to the ServiceAccount | Not set |
 
-Example configuration of environment variables
+Example configuration of ServiceAccount annotations
 
 ```yaml
 spec:

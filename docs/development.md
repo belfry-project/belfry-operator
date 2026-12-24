@@ -1,6 +1,6 @@
 # Development Guide
 
-There are development yaml examples in the [`dev/`](https://github.com/belfry-project/belfry-operator/tree/main/dev) directory and Makefile targets that can be used to build, deploy and test changes made to the awx-operator.
+There are development yaml examples in the [`dev/`](https://github.com/belfry-project/belfry-operator/tree/main/dev) directory and Makefile targets that can be used to build, deploy and test changes made to the operator.
 
 Run `make help` to see all available targets and options.
 
@@ -12,7 +12,7 @@ You will need to have the following tools installed:
 * [git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git)
 * [podman](https://podman.io/docs/installation) or [docker](https://docs.docker.com/get-docker/)
 * [kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl/)
-* [oc](https://docs.openshift.com/container-platform/4.11/cli_reference/openshift_cli/getting-started-cli.html) (if using OpenShift)
+* `oc` (if using OpenShift)
 
 You will also need a container registry account. This guide uses [quay.io](https://quay.io), but any container registry will work.
 
@@ -21,7 +21,7 @@ You will also need a container registry account. This guide uses [quay.io](https
 
 ### Create a Quay.io Repository
 
-1. Go to [quay.io](https://quay.io) and create a repository named `awx-operator` under your username.
+1. Go to [quay.io](https://quay.io) and create a repository named `belfry-operator` under your username.
 2. Login at the CLI:
 ```sh
 podman login quay.io
@@ -34,8 +34,8 @@ If your repository is private, you'll need to configure a pull secret so the clu
 1. In your Quay.io repository, go to Settings → Robot Accounts.
 2. Create a robot account with write permissions.
 3. Click the robot account name, then click "Kubernetes Secret" and copy the YAML.
-4. Save it to `hacking/pull-secret.yml` in your checkout (this path is in `.gitignore`).
-5. Change the `name` field to `redhat-operators-pull-secret`.
+4. Save it to `dev/pull-secret.yml` in your checkout (or set `PULL_SECRET_FILE` to another path). The file contains credentials and `dev/pull-secret.yml` is not in `.gitignore`, so do not commit it.
+5. Change the `name` field to `redhat-operators-pull-secret`. This is the name that the operator deployment in `config/manager/manager.yaml` refers to in `imagePullSecrets`.
 
 Example:
 ```yaml
@@ -48,7 +48,7 @@ data:
   .dockerconfigjson: <base64-encoded-credentials>
 ```
 
-If a pull secret file is found at `hacking/pull-secret.yml` (or the path set by `PULL_SECRET_FILE`), `make up` will apply it automatically. Otherwise, you can make your quay.io repos public or create a global pull secret on your cluster.
+If a pull secret file is found at `dev/pull-secret.yml` (or the path set by `PULL_SECRET_FILE`), `make up` applies it automatically. Otherwise, you can make your quay.io repos public or create a global pull secret on your cluster.
 
 
 ## Build and Deploy
@@ -76,10 +76,10 @@ This will:
 | `CONTAINER_TOOL` | `podman` | Container engine (`podman` or `docker`) |
 | `PLATFORM` | _(auto-detected)_ | Target platform (e.g., `linux/amd64`) |
 | `MULTI_ARCH` | `false` | Build multi-arch image (`linux/arm64,linux/amd64`) |
-| `DEV_IMG` | `quay.io/<QUAY_USER>/awx-operator` | Override full image path (skips QUAY_USER) |
+| `DEV_IMG` | `quay.io/<QUAY_USER>/belfry-operator` | Override full image path (skips QUAY_USER) |
 | `BUILD_IMAGE` | `true` | Set to `false` to skip image build (use existing image) |
 | `CREATE_CR` | `true` | Set to `false` to skip creating the dev AWX instance |
-| `CREATE_SECRETS` | `true` | Set to `false` to skip creating dev secrets |
+| `DEV_CUSTOM_CONFIG` | `dev/secrets/custom-secret-key.yml dev/secrets/admin-password-secret.yml` | Files (secrets, configmaps) applied after the deploy |
 | `IMAGE_PULL_POLICY` | `Always` | Set to `Never` for local builds without push |
 | `BUILD_ARGS` | _(empty)_ | Extra args passed to container build (e.g., `--no-cache`) |
 | `DEV_CR` | `dev/awx-cr/awx-openshift-cr.yml` | Path to the dev CR to apply |
@@ -99,7 +99,7 @@ CONTAINER_TOOL=docker QUAY_USER=username make up
 PLATFORM=linux/amd64 QUAY_USER=username make up
 
 # Deploy without building (use an existing image)
-BUILD_IMAGE=false DEV_IMG=quay.io/myuser/awx-operator DEV_TAG=latest make up
+BUILD_IMAGE=false DEV_IMG=quay.io/myuser/belfry-operator DEV_TAG=latest make up
 
 # Build without pushing (local cluster like kind/minikube)
 IMAGE_PULL_POLICY=Never QUAY_USER=username make up
@@ -127,11 +127,13 @@ The URL is then `http://<Node-IP>:<NodePort>`.
 
 ### Default Credentials
 
-The dev CR pre-creates an admin password secret. Default credentials are:
-- **Username**: `admin`
-- **Password**: `password`
+The admin user is `admin`. The operator generates the password and stores it in the secret `<deployment-name>-admin-password`. The dev CR (`dev/awx-cr/awx-openshift-cr.yml`) is named `awx` and uses an OpenShift Route:
 
-Without the dev CR, a password would be generated and stored in a secret named `<deployment-name>-admin-password`.
+```sh
+kubectl get secret awx-admin-password -n awx -o jsonpath="{.data.password}" | base64 --decode ; echo
+```
+
+The files in `dev/secrets/` are applied by `make up`, but the dev CR does not use them unless you uncomment the secret fields in it.
 
 
 ## Clean up
@@ -192,20 +194,19 @@ ansible-galaxy collection install -r molecule/requirements.yml
 molecule test -s kind
 ```
 
-#### Testing in Minikube
+#### Testing on an existing cluster
+
+The `default` scenario runs against the cluster in your `KUBECONFIG` (or `~/.kube/config`) and deploys into the namespace `osdk-test` (set `TEST_OPERATOR_NAMESPACE` to change it):
 
 ```sh
-minikube start --memory 8g --cpus 4
-minikube addons enable ingress
-molecule test -s test-minikube
+molecule test -s default
 ```
 
-[Minikube](https://kubernetes.io/docs/tasks/tools/install-minikube/) runs a full VM with an assigned IP address, making it easier to test NodePort services and Ingress from outside the cluster.
+The test instance is named `example-awx`. While it exists, you can read the generated admin password with:
 
-Once deployed, access the AWX UI:
-
-1. Add `<minikube-ip>  example-awx.test` to your `/etc/hosts` file (get the IP with `minikube ip`).
-2. Visit `http://example-awx.test/` (default login: `test`/`changeme`).
+```sh
+kubectl get secret example-awx-admin-password -n osdk-test -o jsonpath="{.data.password}" | base64 --decode ; echo
+```
 
 #### Active Development
 

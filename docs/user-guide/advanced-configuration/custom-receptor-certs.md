@@ -3,7 +3,7 @@
 The control nodes on the K8S cluster will communicate with execution nodes via mutual TLS TCP connections, running via Receptor.
 Execution nodes will verify incoming connections by ensuring the x509 certificate was issued by a trusted Certificate Authority (CA).
 
-A user may wish to provide their own CA for this validation. If no CA is provided, AWX Operator will automatically generate one using OpenSSL.
+A user may wish to provide their own CA for this validation. If no CA is provided, the operator automatically generate one using OpenSSL.
 
 Given custom `ca.crt` and `ca.key` stored locally, run the following,
 
@@ -12,12 +12,12 @@ kubectl create secret tls awx-demo-receptor-ca \
    --cert=/path/to/ca.crt --key=/path/to/ca.key
 ```
 
-The secret should be named `{AWX Custom Resource name}-receptor-ca`. In the above the AWX CR name is "awx-demo". Please replace "awx-demo" with your AWX Custom Resource name.
+The secret must be named `<name>-receptor-ca`, where `<name>` is the name of your AWX resource. In the example the name is "awx-demo". Replace "awx-demo" with the name of your resource.
 
-If this secret is created after AWX is deployed, run the following to restart the deployment,
+If this secret is created after the instance is deployed, run the following to restart the deployments,
 
 ```bash
-kubectl rollout restart deployment awx-demo
+kubectl rollout restart deployment awx-demo-web awx-demo-task
 ```
 
 !!! warning

@@ -4,7 +4,7 @@ With `session_cookie_secure`, you can pass the value for `SESSION_COOKIE_SECURE`
 
 | Name                  | Description           | Default |
 | --------------------- | --------------------- | ------- |
-| session_cookie_secure | Session Cookie Secure | ''      |
+| session_cookie_secure | Session Cookie Secure | False   |
 
 Example configuration of the `session_cookie_secure` setting:
 

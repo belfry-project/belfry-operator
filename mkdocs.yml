@@ -17,6 +17,7 @@ validation:
     not_found: warn
     absolute_links: warn
   links:
+    anchors: warn
     not_found: warn
     absolute_links: warn
     unrecognized_links: warn
@@ -59,6 +60,7 @@ nav:
   - Home: index.md
   - Installation:
       - installation/basic-install.md
+      - installation/production-planning.md
       - installation/kind-install.md
       - installation/creating-a-minikube-cluster-for-testing.md
   - Migrate:
@@ -71,6 +73,9 @@ nav:
       - user-guide/admin-user-account-configuration.md
       - user-guide/network-and-tls-configuration.md
       - user-guide/database-configuration.md
+      - user-guide/external-login.md
+      - user-guide/metrics.md
+      - user-guide/spec-reference.md
   - Advanced Configuration:
       - user-guide/advanced-configuration/deploying-a-specific-version-of-awx.md
       - user-guide/advanced-configuration/redis-container-capabilities.md
@@ -83,7 +88,6 @@ nav:
       - user-guide/advanced-configuration/assigning-awx-pods-to-specific-nodes.md
       - user-guide/advanced-configuration/trusting-a-custom-certificate-authority.md
       - user-guide/advanced-configuration/custom-receptor-certs.md
-      - user-guide/advanced-configuration/enabling-ldap-integration-at-awx-bootstrap.md
       - user-guide/advanced-configuration/persisting-projects-directory.md
       - user-guide/advanced-configuration/custom-volume-and-volume-mount-options.md
       - user-guide/advanced-configuration/exporting-environment-variables-to-containers.md
@@ -112,8 +116,11 @@ nav:
 extra_css:
   - assets/belfry.css
 
-exclude_docs:
+exclude_docs: |
   README.md
+  gen_spec_reference.py
+  requirements.in
+  requirements.txt
 
 plugins:
   - autorefs

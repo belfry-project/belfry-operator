@@ -4,7 +4,7 @@ With `csrf_cookie_secure`, you can pass the value for `CSRF_COOKIE_SECURE` to `/
 
 | Name               | Description        | Default |
 | ------------------ | ------------------ | ------- |
-| csrf_cookie_secure | CSRF Cookie Secure | ''      |
+| csrf_cookie_secure | CSRF Cookie Secure | False   |
 
 Example configuration of the `csrf_cookie_secure` setting:
 

@@ -10,7 +10,7 @@ If you need to export custom environment variables to your containers.
 | ee_extra_env      | Environment variables to be added to EE container      | ''      |
 
 !!! warning
-    The `ee_extra_env` will only take effect to the globally available Execution Environments. For custom `ee`, please [customize the Pod spec](https://docs.ansible.com/ansible-tower/latest/html/administration/external_execution_envs.html#customize-the-pod-spec).
+    The `ee_extra_env` will only take effect to the globally available Execution Environments. For custom `ee`, please customize the Pod spec of the container group (see the [Ansible Tower documentation](https://docs.ansible.com/ansible-tower/latest/html/administration/external_execution_envs.html#customize-the-pod-spec)).
 
 Example configuration of environment variables
 
