@@ -192,3 +192,7 @@ postgres_init_container_commands: |
   chown 26:0 /var/lib/pgsql/data
   chmod 700 /var/lib/pgsql/data
 ```
+
+## Restoring a backup of an instance with an external database
+
+A backup of an instance with an external database holds the connection to that database, so an AWXRestore writes to the original database by default. The restore refuses to do that when the database already has AWX tables, and says so in the `Failure` condition of the AWXRestore. Restore into another, empty database with `spec_overrides.postgres_configuration_secret`, or replace the data on purpose with `confirm_overwrite_external_database: true` (destructive). See the [restore role documentation](https://github.com/belfry-project/belfry-operator/tree/main/roles/restore#restoring-into-an-external-database).

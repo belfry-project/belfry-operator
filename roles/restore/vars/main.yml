@@ -15,3 +15,9 @@ postgres_configuration_secret: '{{ deployment_name }}-postgres-configuration'
 supported_pg_version: 18
 image_pull_policy: IfNotPresent
 pg_drop_create: ''
+pg_reset: ''
+# Set by target_database.yml for an external database
+restore_target_unmanaged: false
+restore_target_id: ''
+restore_target_populated: false
+restore_target_own_retry: false

@@ -43,6 +43,14 @@ set_self_labels: true
 # If set to true, the restore process will drop and recreate the database schema before restoring
 force_drop_db: false
 
+# Allow the restore to replace the contents of an external (unmanaged) database
+# that already contains AWX tables. Without it, such a restore stops before it
+# changes anything. DESTRUCTIVE: everything in that database is lost. The
+# restore of a database that is empty, or that an earlier try of the same
+# restore left half-restored, does not need it. force_drop_db only chooses how
+# the database is emptied; it is not consent.
+confirm_overwrite_external_database: false
+
 spec_overrides: {}
 
 # Skip PostgreSQL database restore

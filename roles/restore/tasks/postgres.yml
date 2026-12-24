@@ -57,6 +57,22 @@
       -p {{ awx_postgres_port }}
   no_log: "{{ no_log }}"
 
+# The restore must write to the database that target_database.yml checked
+# (and that the user may have confirmed): the AWX resource is deployed between
+# the two, and the secret is read again from the cluster.
+- name: Check that this is the database that was checked
+  ansible.builtin.assert:
+    that:
+      - restore_target_unmanaged | bool
+      - restore_target_id == awx_postgres_host + ':' + awx_postgres_port + '/' + awx_postgres_database
+    fail_msg: >-
+      The database secret {{ postgres_configuration_secret }} points to
+      {{ awx_postgres_host }}:{{ awx_postgres_port }}/{{ awx_postgres_database }}, but the restore checked
+      {{ restore_target_id | default('another database') }}. Nothing was written. Try the restore again.
+  when:
+    - awx_postgres_type == 'unmanaged'
+  no_log: "{{ no_log }}"
+
 # pg_restore --clean cannot clean a database that already has AWX's schema:
 # dropping the partitioned job event tables fails with "cannot drop inherited
 # constraint". So a restore into an existing instance, or the retry of a
@@ -67,6 +83,39 @@
 - name: Decide whether to drop and recreate the database
   set_fact:
     restore_recreate_db: "{{ force_drop_db | bool or awx_postgres_type == 'managed' }}"
+
+# An external database that has AWX tables (replaced with consent, or left
+# by an earlier try of this restore) is emptied before pg_restore, as
+# pg_restore --clean cannot do it. This needs no CREATEDB, unlike
+# force_drop_db, which drops and recreates the whole database.
+- name: Decide whether to empty the external database before restoring
+  set_fact:
+    restore_reset_db: "{{ awx_postgres_type == 'unmanaged' and restore_target_populated | bool and not restore_recreate_db | bool }}"
+
+- name: Set the command that empties the external database
+  set_fact:
+    pg_reset: >-
+      PGPASSWORD='{{ awx_postgres_pass }}' psql -v ON_ERROR_STOP=1
+      -U {{ awx_postgres_user }}
+      -h {{ resolvable_db_host }}
+      -d {{ awx_postgres_database }}
+      -p {{ awx_postgres_port }}
+      -c 'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename = current_user;'
+      -c 'DROP OWNED BY CURRENT_USER CASCADE;' ;
+  no_log: "{{ no_log }}"
+  when: restore_reset_db | bool
+
+# From here on the database is written to: a restore that fails after this
+# point is a retry of this restore, which may empty the database again
+- name: Record the database the restore writes to
+  operator_sdk.util.k8s_status:
+    api_version: '{{ api_version }}'
+    kind: "{{ kind }}"
+    name: "{{ ansible_operator_meta.name }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+    status:
+      restoreDatabase: "{{ awx_postgres_host }}:{{ awx_postgres_port }}/{{ awx_postgres_database }}"
+  when: awx_postgres_type == 'unmanaged'
 
 - name: Set pg_restore command
   set_fact:
@@ -156,6 +205,7 @@
           echo keepalive_pid: $keepalive_pid
           set -e -o pipefail
           {{ pg_drop_create }}
+          {{ pg_reset }}
           PGPASSWORD='{{ awx_postgres_pass }}' {{ pg_restore }} {{ backup_dir }}/tower.db
           PG_RC=$?
           set +e +o pipefail

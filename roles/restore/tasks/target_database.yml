@@ -1,0 +1,164 @@
+---
+# Find the database the restore writes to, before anything is changed, and
+# refuse to replace an external (unmanaged) database that has AWX data.
+#
+# The database comes from spec_overrides.postgres_configuration_secret when it
+# is set (a Secret that exists in this namespace, type unmanaged), and from the
+# database secret in the backup otherwise. The backup of an installation with
+# an external database holds the host of that database, so restoring it
+# without an override writes to the original database.
+#
+# Sets restore_target_unmanaged, restore_target_id, restore_target_populated,
+# restore_target_own_retry (used by postgres.yml) and, with an override, drops
+# the backup's database secret from `secrets` so it cannot replace the Secret
+# named in the override.
+
+- name: Set the database secret that spec_overrides names
+  set_fact:
+    restore_pg_override_secret: "{{ spec_overrides.postgres_configuration_secret | default('', true) }}"
+
+- name: Read the database secret from spec_overrides
+  kubernetes.core.k8s_info:
+    kind: Secret
+    namespace: '{{ ansible_operator_meta.namespace }}'
+    name: '{{ restore_pg_override_secret }}'
+  register: _override_pg
+  no_log: "{{ no_log }}"
+  when: restore_pg_override_secret != ''
+
+- name: Fail if the secret in spec_overrides does not exist
+  block:
+    - name: Set error message
+      set_fact:
+        error_msg: >-
+          spec_overrides.postgres_configuration_secret names the Secret {{ restore_pg_override_secret }},
+          which does not exist in the namespace {{ ansible_operator_meta.namespace }}. Create it first, with the keys
+          host, port, database, username, password and type (unmanaged) of the database to restore into.
+
+    - name: Handle error
+      import_tasks: error_handling.yml
+
+    - name: Fail early if the secret in spec_overrides does not exist
+      fail:
+        msg: "{{ error_msg }}"
+  when:
+    - restore_pg_override_secret != ''
+    - _override_pg.resources | length == 0
+
+- name: Take the database connection from the override or from the backup
+  set_fact:
+    _restore_pg_data: >-
+      {{ _override_pg.resources[0]['data']
+         if restore_pg_override_secret != ''
+         else secrets['postgresConfigurationSecret']['data'] }}
+  no_log: "{{ no_log }}"
+
+- name: Set the type of the database
+  set_fact:
+    restore_target_unmanaged: "{{ (_restore_pg_data['type'] | default('unmanaged' | b64encode) | b64decode) == 'unmanaged' }}"
+  no_log: "{{ no_log }}"
+
+- name: Do not restore the backup's database secret over the secret in spec_overrides
+  set_fact:
+    secrets: "{{ secrets | dict2items | rejectattr('key', 'equalto', 'postgresConfigurationSecret') | list | items2dict }}"
+  no_log: "{{ no_log }}"
+  when: restore_pg_override_secret != ''
+
+# The restore only writes to the database when it restores the data
+- name: Check the external database
+  when:
+    - restore_target_unmanaged | bool
+    - not postgres_skip_data | bool
+  block:
+    - name: Set the connection of the external database
+      set_fact:
+        _target_user: "{{ _restore_pg_data['username'] | b64decode }}"
+        _target_pass: "{{ _restore_pg_data['password'] | b64decode }}"
+        _target_database: "{{ _restore_pg_data['database'] | b64decode }}"
+        _target_port: "{{ _restore_pg_data['port'] | b64decode }}"
+        _target_host: "{{ _restore_pg_data['host'] | b64decode }}"
+      no_log: "{{ no_log }}"
+
+    - name: Set the identity of the database the restore writes to
+      set_fact:
+        restore_target_id: "{{ _target_host }}:{{ _target_port }}/{{ _target_database }}"
+
+    # AWX tables are main_* and conf_setting; django_migrations is Django's own
+    - name: Count the AWX tables in the database
+      kubernetes.core.k8s_exec:
+        namespace: "{{ backup_pvc_namespace }}"
+        pod: "{{ ansible_operator_meta.name }}-db-management"
+        container: "{{ ansible_operator_meta.name }}-db-management"
+        command: >-
+          bash -c "PGPASSWORD='{{ _target_pass }}' psql -X -tA -v ON_ERROR_STOP=1
+          -h {{ _target_host }} -p {{ _target_port }} -U {{ _target_user }} -d {{ _target_database }}
+          -c \"SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND (left(c.relname, 5) = 'main_' OR c.relname IN ('conf_setting', 'django_migrations'))\""
+      register: _target_tables
+      changed_when: false
+      failed_when: false
+      no_log: "{{ no_log }}"
+
+    # A database that does not exist yet is empty: the restore then fails as
+    # it did before, unless force_drop_db creates it
+    - name: Set whether the database has AWX tables
+      set_fact:
+        restore_target_populated: "{{ _target_tables.rc == 0 and (_target_tables.stdout | trim | int) > 0 }}"
+        _target_table_count: "{{ (_target_tables.stdout | trim | int) if _target_tables.rc == 0 else 0 }}"
+        _target_missing: "{{ _target_tables.rc != 0 and ('database \"' ~ _target_database ~ '\" does not exist') in _target_tables.stderr }}"
+
+    - name: Fail if the database cannot be checked
+      block:
+        - name: Set error message
+          set_fact:
+            error_msg: >-
+              The restore cannot check whether the database {{ restore_target_id }} has data, so it does not
+              write to it: {{ _target_tables.stderr | default('') | trim }}
+
+        - name: Handle error
+          import_tasks: error_handling.yml
+
+        - name: Fail early if the database cannot be checked
+          fail:
+            msg: "{{ error_msg }}"
+      when:
+        - _target_tables.rc != 0
+        - not _target_missing | bool
+
+    # postgres.yml sets status.restoreDatabase before it first writes to the
+    # database: a database that has AWX tables because of an earlier try of
+    # this restore is not somebody else's data
+    - name: Set whether an earlier try of this restore started writing to this database
+      set_fact:
+        restore_target_own_retry: >-
+          {{ (this_restore['resources'][0]['status'] | default({}))['restoreDatabase'] | default('') == restore_target_id }}
+
+    - name: Refuse to replace a database that has data
+      block:
+        - name: Set error message
+          set_fact:
+            error_msg: >-
+              The restore was stopped before it changed anything: the database {{ _target_database }} on
+              {{ _target_host }}:{{ _target_port }} already has {{ _target_table_count }} AWX tables, and restoring
+              replaces everything in it.
+              {{ 'That host and database come from spec_overrides.postgres_configuration_secret.'
+                 if restore_pg_override_secret != ''
+                 else 'That host and database come from the database secret in the backup, so it is the database of the
+                 installation that was backed up.' }}
+              Either restore into another, empty database: create it and a Secret of type unmanaged for it (host, port,
+              database, username, password, type) and set spec_overrides.postgres_configuration_secret to the name of that
+              Secret. Or, if replacing the data in this database is what you want, make sure that nothing uses it and that
+              you have a copy of it, and set confirm_overwrite_external_database: true on this AWXRestore
+              (force_drop_db does not confirm it).
+
+        - name: Handle error
+          import_tasks: error_handling.yml
+
+        - name: Fail early if the database has data
+          fail:
+            msg: "{{ error_msg }}"
+      when:
+        - restore_target_populated | bool
+        - not restore_target_own_retry | bool
+        - not confirm_overwrite_external_database | bool

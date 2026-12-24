@@ -134,7 +134,19 @@ spec:
                 type: boolean
                 default: true
               force_drop_db:
-                description: Drop and recreate an external database before restoring. The operator always does this for the database it manages. USE WITH CAUTION!
+                description: >-
+                  Drop and recreate an external database before restoring, instead of emptying its AWX objects.
+                  The operator always does this for the database it manages. This does not confirm the replacement
+                  of a database that has data, see confirm_overwrite_external_database. USE WITH CAUTION!
+                type: boolean
+                default: false
+              confirm_overwrite_external_database:
+                description: >-
+                  Allow the restore to replace everything in an external database that already contains AWX tables.
+                  Without it, such a restore stops before it changes anything and says why in the status. The database
+                  is the one in spec_overrides.postgres_configuration_secret, or else the one in the backup, which is
+                  the database of the installation that was backed up. Not needed for an empty database, or to retry
+                  this restore. DESTRUCTIVE, USE WITH CAUTION!
                 type: boolean
                 default: false
           status:
@@ -161,3 +173,8 @@ spec:
               restorePostgres:
                 description: Restore PostgreSQL data
                 type: boolean
+              restoreDatabase:
+                description: >-
+                  The external database (host:port/database) that the restore started writing to. A retry of this
+                  restore may replace the AWX tables that an earlier try left there.
+                type: string
