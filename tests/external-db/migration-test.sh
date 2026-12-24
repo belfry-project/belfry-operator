@@ -151,6 +151,15 @@ echo "== The migration succeeds on a retry: the pods start with their replicas"
 psql_db postgres "ALTER ROLE awx RESET default_transaction_read_only"
 $upgrade/wait-for-awx.sh "$repo:$new_version" mig
 $upgrade/wait-for-status.sh awx mig version
+# The operator is done when the Deployments have lost the annotation; the
+# rollouts of Deployments at 0 replicas succeed at once and the status has a
+# version already, so wait for it
+deadline=$((SECONDS + 1200))
+until [ "$(kubectl -n awx get deployments -o json | jq --arg a "$annotation" '[.items[] | select(.metadata.annotations[$a] != null)] | length')" = 0 ]; do
+  [ $SECONDS -lt $deadline ] || fail "the Deployments still have the replicas annotation"
+  sleep 5
+done
+sleep 5
 stop_sampler
 # No pod of the Deployments while a migration Job pod ran
 awk -F'\t' '$2 > 0 && $3 > 0 {bad = 1} END {exit bad}' "$sampler_log" || fail "web or task pods ran while the migration Job ran"
