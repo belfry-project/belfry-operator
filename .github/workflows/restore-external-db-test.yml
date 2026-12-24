@@ -62,3 +62,4 @@ jobs:
           kubectl -n awx logs deployment/awx-operator-controller-manager -c awx-manager \
             | grep -v -e '"logger":"proxy"' | tail -1500 || true
           kubectl -n awx logs deployment/external-pg --tail=100 || true
+          tests/external-db/debug-dump.sh src src-db || true
