@@ -99,21 +99,73 @@
   - ingress_type | lower == 'route'
   - route_tls_secret != ''
 
+# The operator hands the resource a run was started for to the playbook in a
+# variable named after its group and kind, for example _awx_ansible_com_awx.
+- name: Set the uid of the AWX resource of this run
+  set_fact:
+    _run_uid: >-
+      {{ lookup('vars', '_' ~ (api_version.split('/')[0] | replace('.', '_') | replace('-', '_')) ~ '_' ~ (kind | lower)).metadata.uid }}
+
+# A restore of this instance deploys the AWX resource and only then restores the
+# database: wait for it. Stop waiting when the AWX resource this run is for has
+# been deleted, also when a resource of the same name took its place. The
+# operator starts no second run for a name while one is running, so a run of a
+# deleted instance that waits for the restore of the new one would block it.
 - name: Wait for {{ deployment_type }}restore to complete
   kubernetes.core.k8s_info:
     api_version: "{{ api_version }}"
     kind: "{{ deployment_type }}restore"
     namespace: "{{ ansible_operator_meta.namespace }}"
   register: restore_status_check
-  # Wait only for the restores of this instance: one that has not completed
-  # yet. AWXRestores of other instances, and no restore at all, do not hold it.
-  until:
-  # yamllint disable-line rule:line-length
-  - restore_status_check.resources | selectattr('spec.deployment_name', 'equalto', ansible_operator_meta.name) | rejectattr('status.restoreComplete', 'defined') | list | length == 0
+  vars:
+    # The restores of this instance that have not completed yet.
+    # AWXRestores of other instances, and no restore at all, do not hold it.
+    _pending_restores: >-
+      {{ restore_status_check.resources | default([])
+         | selectattr('spec.deployment_name', 'equalto', ansible_operator_meta.name)
+         | rejectattr('status.restoreComplete', 'defined') | list }}
+    _current_uid: >-
+      {{ query('kubernetes.core.k8s', api_version=api_version, kind=kind, namespace=ansible_operator_meta.namespace,
+               resource_name=ansible_operator_meta.name, errors='ignore')
+         | default([], true) | select('mapping') | map(attribute='metadata.uid') | first | default('') }}
+  until: _pending_restores | length == 0 or _current_uid | trim != _run_uid
   delay: 10
   retries: 8640
   ignore_errors: yes
   changed_when: false
+
+- name: Look up the AWX resource after the wait
+  kubernetes.core.k8s_info:
+    api_version: "{{ api_version }}"
+    kind: "{{ kind }}"
+    name: "{{ ansible_operator_meta.name }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+  register: _awx_after_wait
+  until: _awx_after_wait is succeeded
+  retries: 6
+  delay: 5
+
+- name: Stop when the AWX resource of this run no longer exists
+  when: _awx_after_wait.resources | map(attribute='metadata.uid') | first | default('') != _run_uid
+  block:
+    - name: Say why this run stops
+      debug:
+        msg: >-
+          The AWX resource {{ ansible_operator_meta.name }} this run was started for has been deleted.
+          The run stops; a new resource of the same name gets a run of its own.
+
+    - name: End the run of the deleted AWX resource
+      meta: end_play
+
+- name: Do not continue while the restore is not complete
+  fail:
+    msg: >-
+      The restore of {{ ansible_operator_meta.name }} is not complete yet, or its status could not be read. Trying again.
+  when: >-
+    restore_status_check is failed or
+    restore_status_check.resources | default([])
+    | selectattr('spec.deployment_name', 'equalto', ansible_operator_meta.name)
+    | rejectattr('status.restoreComplete', 'defined') | list | length > 0
 
 - name: Include resources configuration tasks
   include_tasks: resources_configuration.yml

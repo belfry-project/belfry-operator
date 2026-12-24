@@ -7,8 +7,9 @@ name: Restore with an external database
 # the restore must refuse to overwrite a database that has data, also with
 # force_drop_db; restore into another, empty database through
 # spec_overrides.postgres_configuration_secret; retry a restore that failed
-# halfway without confirmation; and replace the original database when
-# confirm_overwrite_external_database is set.
+# halfway without confirmation; replace the original database when
+# confirm_overwrite_external_database is set; and restore an instance right
+# after it was deleted.
 
 on:
   workflow_dispatch:
@@ -18,6 +19,7 @@ on:
       - '.github/workflows/restore-external-db-test.yml'
       - 'roles/restore/**'
       - 'roles/backup/**'
+      - 'roles/installer/tasks/install.yml'
       - 'config/crd/**'
 
 permissions:
