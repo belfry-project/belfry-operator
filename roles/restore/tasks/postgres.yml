@@ -23,6 +23,58 @@
         postgres_pod_name: "{{ postgres_pod['resources'][0]['metadata']['name'] }}"
   when: awx_postgres_type == 'managed'
 
+# force_drop_db drops the database and creates it again, which needs CREATEDB
+# (or a superuser) and the ownership of the database. A user without them could
+# drop the database and then not create it: check before anything is written.
+# A database that does not exist (an earlier try failed between the drop and
+# the create) only needs CREATEDB.
+- name: Check that the database user may drop and create the database
+  when:
+    - awx_postgres_type == 'unmanaged'
+    - force_drop_db | bool
+  block:
+    - name: Look up the privileges of the database user
+      kubernetes.core.k8s_exec:
+        namespace: "{{ backup_pvc_namespace }}"
+        pod: "{{ ansible_operator_meta.name }}-db-management"
+        container: "{{ ansible_operator_meta.name }}-db-management"
+        command: >-
+          bash -c "PGPASSWORD='{{ awx_postgres_pass }}' psql -X -tA -F ' ' -v ON_ERROR_STOP=1
+          -h {{ awx_postgres_host }} -p {{ awx_postgres_port }} -U {{ awx_postgres_user }} -d postgres
+          -c \"SELECT (r.rolcreatedb OR r.rolsuper)::text,
+          COALESCE((SELECT (r.rolsuper OR pg_has_role(current_user, d.datdba, 'MEMBER'))::text FROM pg_database d
+          WHERE d.datname = '{{ awx_postgres_database }}'), 'missing') FROM pg_roles r WHERE r.rolname = current_user\""
+      register: _drop_privileges
+      changed_when: false
+      failed_when: false
+      no_log: "{{ no_log }}"
+
+    - name: Set whether the database user may drop and create the database
+      set_fact:
+        _may_create_db: "{{ _drop_privileges.rc == 0 and (_drop_privileges.stdout | trim).split(' ')[0] == 'true' }}"
+        _may_drop_db: "{{ _drop_privileges.rc == 0 and (_drop_privileges.stdout | trim).split(' ')[1] | default('') in ['true', 'missing'] }}"
+
+    - name: Refuse force_drop_db without the privileges
+      when: not (_may_create_db | bool and _may_drop_db | bool)
+      block:
+        - name: Set error message
+          set_fact:
+            error_msg: >-
+              force_drop_db needs a database user that has CREATEDB (or is a superuser) and owns the database
+              {{ awx_postgres_database }}, to drop it and create it again; user {{ awx_postgres_user }}
+              {{ 'could not be checked: ' ~ (_drop_privileges.stderr | default('') | trim)
+                 if _drop_privileges.rc != 0
+                 else ('has no CREATEDB' if not _may_create_db | bool else 'does not own the database') }}.
+              Nothing was written to the database. Without force_drop_db the restore empties the database itself
+              and needs neither privilege.
+
+        - name: Handle error
+          import_tasks: error_handling.yml
+
+        - name: Fail early without the privileges for force_drop_db
+          fail:
+            msg: "{{ error_msg }}"
+
 # An AWX resource of this name that already exists (a confirmed overwrite of
 # the database of a running instance) is idled first: its operator would
 # otherwise scale the pods up again, or run its migration Job, while the
@@ -152,14 +204,32 @@
       restoreDatabase: "{{ awx_postgres_host }}:{{ awx_postgres_port }}/{{ awx_postgres_database }}"
   when: awx_postgres_type == 'unmanaged'
 
+# pg_restore 18 (the client in the management pod) sends SET transaction_timeout,
+# which servers before PostgreSQL 17 refuse: it then exits with 1 although the
+# data is restored. For those servers the restore is written as SQL, without
+# that one line of the header, and run by psql, which stops at the first error.
 - name: Set pg_restore command
   set_fact:
+    pg_restore_flags: "{{ restore_recreate_db | bool | ternary('', '--clean --if-exists') }} --no-owner --no-acl"
     pg_restore: >-
       pg_restore {{ restore_recreate_db | bool | ternary('', '--clean --if-exists') }} --no-owner --no-acl
       -U {{ awx_postgres_user }}
       -h {{ resolvable_db_host }}
       -d {{ awx_postgres_database }}
       -p {{ awx_postgres_port }}
+    pg_psql: >-
+      psql -X -q -v ON_ERROR_STOP=1
+      -U {{ awx_postgres_user }}
+      -h {{ resolvable_db_host }}
+      -d {{ awx_postgres_database }}
+      -p {{ awx_postgres_port }}
+    pg_server_version: >-
+      psql -X -tA
+      -U {{ awx_postgres_user }}
+      -h {{ resolvable_db_host }}
+      -d {{ awx_postgres_database }}
+      -p {{ awx_postgres_port }}
+      -c 'SHOW server_version_num'
   no_log: "{{ no_log }}"
 
 # The database user only has CREATEDB while the database is recreated and
@@ -241,13 +311,38 @@
           set -e -o pipefail
           {{ pg_drop_create }}
           {{ pg_reset }}
-          PGPASSWORD='{{ awx_postgres_pass }}' {{ pg_restore }} {{ backup_dir }}/tower.db
+          server_version_num=$(PGPASSWORD='{{ awx_postgres_pass }}' {{ pg_server_version }})
+          echo \"PostgreSQL server_version_num: $server_version_num\"
+          if [ \"$server_version_num\" -lt 170000 ]; then
+            PGPASSWORD='{{ awx_postgres_pass }}' pg_restore {{ pg_restore_flags }} -f - {{ backup_dir }}/tower.db \
+              | LC_ALL=C sed -E '1,/^(COPY|CREATE|ALTER) /{/^SET transaction_timeout = 0;$/d}' \
+              | PGPASSWORD='{{ awx_postgres_pass }}' {{ pg_psql }}
+          else
+            PGPASSWORD='{{ awx_postgres_pass }}' {{ pg_restore }} {{ backup_dir }}/tower.db
+          fi
           PG_RC=$?
           set +e +o pipefail
           exit $PG_RC
           "
       register: data_migration
+      failed_when: false
       no_log: "{{ no_log }}"
+
+    # The task above hides its output (no_log), as it holds the password. The
+    # message is the last lines of the error output with the password replaced
+    - name: Fail with the error of the restore
+      vars:
+        _restore_error_lines: >-
+          {{ (data_migration.stderr_lines | default([]))[-15:]
+             | map('truncate', 300, true, '...')
+             | map('replace', awx_postgres_pass, '***') | list
+             if awx_postgres_pass | length > 0 else [] }}
+      ansible.builtin.fail:
+        msg: >-
+          Restoring the database {{ awx_postgres_database }} failed with exit code {{ data_migration.rc }}.
+          The last lines of the error output, with the password replaced:
+          {{ _restore_error_lines | join(' | ') }}
+      when: data_migration.rc | default(1) | int != 0
 
   always:
     - name: Revoke CREATEDB privilege from database user

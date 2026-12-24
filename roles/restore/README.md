@@ -146,9 +146,17 @@ You then have two options.
 
 An empty database needs no confirmation. Neither does a retry of the restore itself: the restore records the database it started to write to in `status.restoreDatabase`, and when a restore fails halfway (the database then has AWX tables), the next try of the same AWXRestore for that database empties it again. Changing the AWXRestore to point at another database starts the check again.
 
-`force_drop_db` is a separate setting: it chooses how an external database is emptied (`DROP DATABASE` and `CREATE DATABASE`, which needs the CREATEDB privilege, instead of removing the objects the database user owns). It does not confirm anything: a database with AWX tables still needs `confirm_overwrite_external_database: true`. The operator always recreates the database it manages itself, which has no data of its own at that point.
+`force_drop_db` is a separate setting: it chooses how an external database is emptied (`DROP DATABASE` and `CREATE DATABASE`, instead of removing the objects the database user owns). It does not confirm anything: a database with AWX tables still needs `confirm_overwrite_external_database: true`. It needs a database user that has the CREATEDB privilege (or is a superuser) and owns the database. The restore checks this before it writes anything: without the privilege it stops with a message that nothing was written, instead of dropping a database that it cannot create again. A retry after an interrupted drop (the database does not exist) only needs CREATEDB. Without `force_drop_db` the restore empties the database itself, as the owner, and needs neither privilege. The operator always recreates the database it manages itself, which has no data of its own at that point.
 
 With `postgres_skip_data: true` the restore does not write to the database and does not check it.
+
+### Servers older than PostgreSQL 17
+
+The operator restores with `pg_restore` 18. That version sends `SET transaction_timeout`, which servers before PostgreSQL 17 refuse, and then exits with an error although the data is restored. For such a server (the restore asks it for `server_version_num`) the operator lets `pg_restore` write the restore as SQL, removes that one line from the header and runs the result with `psql -v ON_ERROR_STOP=1`, so the restore stops at the first error and its exit code is the first failing command's. From PostgreSQL 17 on, and for the database the operator manages, `pg_restore` restores directly. Backups made from older servers by `pg_dump` 18 need nothing special, and the migration of a managed database to a new PostgreSQL version restores into PostgreSQL 18.
+
+### When the restore fails
+
+The task that restores the database hides its output, because it holds the password (`no_log`). When it fails, the `Failure` condition of the AWXRestore holds the exit code and the last lines of the error output, cut to 300 characters each and with the password replaced. Set `no_log: false` on the AWXRestore for the complete output (it then also shows the password in the operator log).
 
 Variable to define Pull policy.You can pass other options like `Always`, `always`, `Never`, `never`, `IfNotPresent`, `ifnotpresent`.
 

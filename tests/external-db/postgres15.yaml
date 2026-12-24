@@ -1,0 +1,55 @@
+# A PostgreSQL 15 server (older than 17, which pg_restore 18 does not fully
+# support) outside of any AWX instance, for the tests of restores into an older
+# server. The databases are created by the tests.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: external-pg15
+  namespace: awx
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: external-pg15
+  template:
+    metadata:
+      labels:
+        app: external-pg15
+    spec:
+      containers:
+        - name: postgres
+          image: quay.io/sclorg/postgresql-15-c9s:latest
+          env:
+            - name: POSTGRESQL_USER
+              value: awx
+            - name: POSTGRESQL_PASSWORD
+              value: external-pg15-test-password
+            - name: POSTGRESQL_DATABASE
+              value: awx_unused
+            - name: POSTGRESQL_ADMIN_PASSWORD
+              value: external-pg15-admin-password
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1"]
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/pgsql/data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: external-pg15
+  namespace: awx
+spec:
+  selector:
+    app: external-pg15
+  ports:
+    - port: 5432

@@ -2,15 +2,19 @@
 # Helpers for the tests of AWX instances with an external database. Source it.
 # The external PostgreSQL server is tests/external-db/postgres.yaml.
 
+# The external server the helpers below talk to: external-pg (PostgreSQL 18) or
+# external-pg15 (PostgreSQL 15)
+PG_DEPLOY=external-pg
+
 # Run SQL in a database of the external server: psql_db DATABASE SQL
 psql_db() {
-  kubectl -n awx exec deployment/external-pg -c postgres -- psql -X -tA -v ON_ERROR_STOP=1 -d "$1" -c "$2"
+  kubectl -n awx exec "deployment/$PG_DEPLOY" -c postgres -- psql -X -tA -v ON_ERROR_STOP=1 -d "$1" -c "$2"
 }
 
 # Run SQL in a database as the awx user, so that the objects belong to it as
 # those of AWX do: psql_awx DATABASE SQL
 psql_awx() {
-  kubectl -n awx exec deployment/external-pg -c postgres -- env PGPASSWORD=external-pg-test-password \
+  kubectl -n awx exec "deployment/$PG_DEPLOY" -c postgres -- env PGPASSWORD=external-pg-test-password \
     psql -X -tA -v ON_ERROR_STOP=1 -h 127.0.0.1 -U awx -d "$1" -c "$2"
 }
 
@@ -19,7 +23,8 @@ create_database() {
   psql_db postgres "CREATE DATABASE $1 OWNER awx"
 }
 
-# Create the Secret of an external database: db_secret SECRET DATABASE
+# Create the Secret of an external database on the current server (the host
+# is the Service of PG_DEPLOY): db_secret SECRET DATABASE
 db_secret() {
   kubectl -n awx apply -f - <<YAML
 apiVersion: v1
@@ -28,7 +33,7 @@ metadata:
   name: $1
   namespace: awx
 stringData:
-  host: external-pg
+  host: $PG_DEPLOY
   port: "5432"
   database: $2
   username: awx
