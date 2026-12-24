@@ -20,6 +20,7 @@
             - tasks/awx_networkpolicy_test.yml
             - tasks/awx_replicas_test.yml
             - tasks/nginx_security_headers_test.yml
+            - tasks/secret_annotation_cleanup_test.yml
           tags:
             - always
       rescue:
