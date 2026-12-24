@@ -31,7 +31,7 @@ $upgrade/wait-for-status.sh awx src adminPasswordSecret
 $upgrade/port-forward.sh src 8080
 password="$($upgrade/admin-password.sh src)"
 curl -sf -u "admin:$password" -H 'Content-Type: application/json' -d '{"name": "safety-org"}' http://localhost:8080/api/v2/organizations/ > /dev/null
-psql_db awx_src "CREATE TABLE survivor_marker (id int)"
+psql_awx awx_src "CREATE TABLE survivor_marker (id int)"
 psql_db awx_src "SELECT count(*) FROM main_organization WHERE name = 'safety-org'" | grep -qx 1
 
 kubectl apply -f - <<'YAML'
@@ -153,7 +153,7 @@ wait_for_failure awxrestore retried ""
 $upgrade/wait-for-status.sh awxrestore retried restoreDatabase external-pg:5432/awx_dst_retry
 [ "$(kubectl -n awx get awxrestore retried -o jsonpath='{.status.restoreComplete}')" != true ] || fail "the truncated restore succeeded"
 # What the failed restore left: AWX tables, as when pg_restore stops halfway
-psql_db awx_dst_retry "CREATE TABLE IF NOT EXISTS main_left_behind (id int)"
+psql_awx awx_dst_retry "CREATE TABLE IF NOT EXISTS main_left_behind (id int)"
 [ "$(awx_tables awx_dst_retry)" -gt 0 ] || fail "no AWX tables to retry over"
 # The same AWXRestore, now with the good backup: no confirmation is needed
 kubectl -n awx patch awxrestore retried --type merge -p "{\"spec\": {\"backup_dir\": \"$dir\"}}"
