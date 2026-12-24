@@ -8,10 +8,22 @@
   vars:
     nginx_ingress_definition: 'https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml'
   tasks:
+    # A task of its own, not lookup('url') in the next task: a failed lookup is
+    # not retried, and GitHub sometimes answers with a 503.
+    - name: Download the NGINX ingress manifest
+      ansible.builtin.uri:
+        url: '{{ nginx_ingress_definition }}'
+        return_content: true
+      register: nginx_ingress_manifest
+      until: nginx_ingress_manifest is succeeded
+      retries: 10
+      delay: 15
+      tags:
+        - always
+
     - name: Install NGINX ingress
       k8s:
-        definition: |
-          {{ lookup('url', nginx_ingress_definition, split_lines=False) | from_yaml_all }}
+        definition: "{{ nginx_ingress_manifest.content | from_yaml_all | list }}"
       tags:
         - always
 
