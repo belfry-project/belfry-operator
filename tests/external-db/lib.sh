@@ -7,6 +7,13 @@ psql_db() {
   kubectl -n awx exec deployment/external-pg -c postgres -- psql -X -tA -v ON_ERROR_STOP=1 -d "$1" -c "$2"
 }
 
+# Run SQL in a database as the awx user, so that the objects belong to it as
+# those of AWX do: psql_awx DATABASE SQL
+psql_awx() {
+  kubectl -n awx exec deployment/external-pg -c postgres -- env PGPASSWORD=external-pg-test-password \
+    psql -X -tA -v ON_ERROR_STOP=1 -h 127.0.0.1 -U awx -d "$1" -c "$2"
+}
+
 # Create an empty database owned by the awx user: create_database NAME
 create_database() {
   psql_db postgres "CREATE DATABASE $1 OWNER awx"
