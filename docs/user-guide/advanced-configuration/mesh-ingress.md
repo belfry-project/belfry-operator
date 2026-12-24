@@ -6,8 +6,7 @@ For more information about remote execution and hop nodes and how to create them
 
 ## Prerequisites
 
-- AWX operator version > 2.11.0
-- AWX > 23.8.0
+Every release of belfry-operator and Belfry supports the mesh ingress. There are no further version requirements.
 
 ## Deploy and configure AWXMeshIngress
 
