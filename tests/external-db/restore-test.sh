@@ -1,0 +1,183 @@
+#!/bin/bash
+# AWXRestore and external databases: a restore must not overwrite a database
+# that has data unless it is confirmed, can restore into another database, and
+# must be retried safely. Needs a kind cluster with the operator in namespace
+# awx and the external PostgreSQL server (tests/external-db/postgres.yaml).
+# Usage: restore-test.sh BELFRY_IMAGE
+set -euo pipefail
+cd "$(dirname "$0")"
+# shellcheck source=lib.sh
+. ./lib.sh
+upgrade=../upgrade
+image="$1"
+
+echo "== Databases and the first instance, with data and a backup"
+create_database awx_src
+create_database awx_dst
+create_database awx_dst_retry
+db_secret src-db awx_src
+kubectl -n awx apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWX
+metadata:
+  name: src
+  namespace: awx
+spec:
+  service_type: ClusterIP
+  postgres_configuration_secret: src-db
+YAML
+$upgrade/wait-for-awx.sh "$image" src
+$upgrade/wait-for-status.sh awx src adminPasswordSecret
+$upgrade/port-forward.sh src 8080
+password="$($upgrade/admin-password.sh src)"
+curl -sf -u "admin:$password" -H 'Content-Type: application/json' -d '{"name": "safety-org"}' http://localhost:8080/api/v2/organizations/ > /dev/null
+psql_db awx_src "CREATE TABLE survivor_marker (id int)"
+psql_db awx_src "SELECT count(*) FROM main_organization WHERE name = 'safety-org'" | grep -qx 1
+
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXBackup
+metadata:
+  name: src-backup
+  namespace: awx
+spec:
+  deployment_name: src
+YAML
+$upgrade/wait-for-status.sh awxbackup src-backup backupDirectory
+# Nothing may use the database when it is restored over
+$upgrade/delete-instance.sh src
+
+echo "== A restore that would write to the original database is refused"
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: refused
+  namespace: awx
+spec:
+  deployment_name: dst
+  backup_name: src-backup
+YAML
+wait_for_failure awxrestore refused "already has"
+message="$(failure_message awxrestore refused)"
+for text in awx_src external-pg spec_overrides.postgres_configuration_secret confirm_overwrite_external_database; do
+  [[ "$message" == *"$text"* ]] || fail "the message does not mention $text: $message"
+done
+kubectl -n awx get awx dst > /dev/null 2>&1 && fail "the refused restore created the AWX resource"
+psql_db awx_src "SELECT count(*) FROM survivor_marker" > /dev/null || fail "the database was changed"
+[ "$(psql_db awx_src "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data was changed"
+kubectl -n awx delete awxrestore refused --wait
+
+echo "== force_drop_db does not confirm it"
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: refused-force
+  namespace: awx
+spec:
+  deployment_name: dst
+  backup_name: src-backup
+  force_drop_db: true
+YAML
+wait_for_failure awxrestore refused-force "already has"
+psql_db awx_src "SELECT count(*) FROM survivor_marker" > /dev/null || fail "the database was changed"
+kubectl -n awx delete awxrestore refused-force --wait
+
+echo "== Restore into another, empty database"
+db_secret dst-db awx_dst
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: other-db
+  namespace: awx
+spec:
+  deployment_name: dst
+  backup_name: src-backup
+  spec_overrides:
+    postgres_configuration_secret: dst-db
+YAML
+$upgrade/wait-for-status.sh awxrestore other-db restoreComplete true
+[ "$(psql_db awx_dst "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data is not in the other database"
+psql_db awx_src "SELECT count(*) FROM survivor_marker" > /dev/null || fail "the original database was changed"
+[ "$(kubectl -n awx get secret dst-db -o jsonpath='{.data.database}' | base64 -d)" = awx_dst ] || fail "the secret in spec_overrides was replaced"
+# The backup's database secret (the original database) is not applied
+kubectl -n awx get secret src-db > /dev/null 2>&1 && fail "the restore applied the database secret of the backup"
+$upgrade/wait-for-status.sh awx dst postgresConfigurationSecret dst-db
+$upgrade/wait-for-status.sh awx dst adminPasswordSecret
+$upgrade/delete-instance.sh dst
+
+echo "== A restore that failed halfway is retried"
+db_secret retry-db awx_dst_retry
+# A copy of the backup with a truncated dump, which pg_restore cannot read
+dir="$(kubectl -n awx get awxbackup src-backup -o jsonpath='{.status.backupDirectory}')"
+claim="$(kubectl -n awx get awxbackup src-backup -o jsonpath='{.status.backupClaim}')"
+broken="$dir-truncated"
+kubectl -n awx apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata:
+  name: truncate-backup
+  namespace: awx
+spec:
+  restartPolicy: Never
+  containers:
+    - name: truncate
+      image: $(kubectl -n awx get deployment external-pg -o jsonpath='{.spec.template.spec.containers[0].image}')
+      command: ["bash", "-c", "set -e; cp -r '$dir' '$broken'; head -c 4096 '$dir/tower.db' > '$broken/tower.db'"]
+      volumeMounts:
+        - name: backup
+          mountPath: /backups
+  volumes:
+    - name: backup
+      persistentVolumeClaim:
+        claimName: $claim
+YAML
+kubectl -n awx wait pod/truncate-backup --for=jsonpath='{.status.phase}'=Succeeded --timeout=5m
+kubectl -n awx delete pod truncate-backup --wait
+kubectl -n awx apply -f - <<YAML
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: retried
+  namespace: awx
+spec:
+  deployment_name: dst
+  backup_pvc: $claim
+  backup_dir: $broken
+  spec_overrides:
+    postgres_configuration_secret: retry-db
+YAML
+wait_for_failure awxrestore retried ""
+$upgrade/wait-for-status.sh awxrestore retried restoreDatabase external-pg:5432/awx_dst_retry
+[ "$(kubectl -n awx get awxrestore retried -o jsonpath='{.status.restoreComplete}')" != true ] || fail "the truncated restore succeeded"
+# What the failed restore left: AWX tables, as when pg_restore stops halfway
+psql_db awx_dst_retry "CREATE TABLE IF NOT EXISTS main_left_behind (id int)"
+[ "$(awx_tables awx_dst_retry)" -gt 0 ] || fail "no AWX tables to retry over"
+# The same AWXRestore, now with the good backup: no confirmation is needed
+kubectl -n awx patch awxrestore retried --type merge -p "{\"spec\": {\"backup_dir\": \"$dir\"}}"
+$upgrade/wait-for-status.sh awxrestore retried restoreComplete true
+[ "$(psql_db awx_dst_retry "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the retry did not restore the data"
+[ -z "$(psql_db awx_dst_retry "SELECT to_regclass('public.main_left_behind')")" ] || fail "the retry did not empty the database"
+$upgrade/wait-for-status.sh awx dst adminPasswordSecret
+$upgrade/delete-instance.sh dst
+
+echo "== Replace the original database on purpose, with confirmation"
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: overwrite
+  namespace: awx
+spec:
+  deployment_name: dst
+  backup_name: src-backup
+  confirm_overwrite_external_database: true
+YAML
+$upgrade/wait-for-status.sh awxrestore overwrite restoreComplete true
+[ -z "$(psql_db awx_src "SELECT to_regclass('public.survivor_marker')")" ] || fail "the confirmed restore did not replace the database"
+[ "$(psql_db awx_src "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the confirmed restore did not restore the data"
+$upgrade/wait-for-status.sh awx dst adminPasswordSecret
+
+echo "all checks passed"

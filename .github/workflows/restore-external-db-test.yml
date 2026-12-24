@@ -1,0 +1,64 @@
+---
+
+name: Restore with an external database
+
+# Restores a backup of an instance with an external PostgreSQL database
+# (tests/external-db/postgres.yaml, a plain PostgreSQL server in the cluster):
+# the restore must refuse to overwrite a database that has data, also with
+# force_drop_db; restore into another, empty database through
+# spec_overrides.postgres_configuration_secret; retry a restore that failed
+# halfway without confirmation; and replace the original database when
+# confirm_overwrite_external_database is set.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/external-db/**'
+      - '.github/workflows/restore-external-db-test.yml'
+      - 'roles/restore/**'
+      - 'roles/backup/**'
+      - 'config/crd/**'
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      AWX_VERSION: main
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1.15.1
+        with:
+          cluster_name: external-db
+
+      - name: Deploy the operator built from this checkout
+        run: |
+          docker build --build-arg DEFAULT_AWX_VERSION="$AWX_VERSION" -t belfry-operator:external-db-test .
+          kind load docker-image --name external-db belfry-operator:external-db-test
+          make deploy IMG=belfry-operator:external-db-test
+          kubectl -n awx rollout status deployment/awx-operator-controller-manager --timeout=10m
+
+      - name: Start the external PostgreSQL server
+        run: |
+          kubectl apply -f tests/external-db/postgres.yaml
+          kubectl -n awx rollout status deployment/external-pg --timeout=10m
+
+      - name: Restore with an external database
+        run: tests/external-db/restore-test.sh "ghcr.io/belfry-project/belfry:$AWX_VERSION"
+
+      - name: Show the cluster state on failure
+        if: failure()
+        run: |
+          set -x
+          kubectl -n awx get awx,awxbackup,awxrestore,deployments,pods,jobs,pvc -o wide || true
+          kubectl -n awx get awxbackup,awxrestore -o yaml || true
+          kubectl -n awx get events --sort-by=.lastTimestamp | tail -100 || true
+          kubectl -n awx logs deployment/awx-operator-controller-manager -c awx-manager \
+            | grep -v -e '"logger":"proxy"' | tail -1500 || true
+          kubectl -n awx logs deployment/external-pg --tail=100 || true

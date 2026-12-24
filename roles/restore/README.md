@@ -101,6 +101,55 @@ backup_pvc: myoldtower-backup-claim
 backup_dir: /backups/tower-openshift-backup-2021-04-02-03:25:08
 ```
 
+### Restoring into an external database
+
+When the backed up installation used an external database (a `postgres_configuration_secret` of type `unmanaged`), the backup holds the connection to that database. The restore reads it from the backup, so by default it writes to **the database of the installation that was backed up**, even when the restored installation has another name or runs in another namespace or cluster.
+
+The restore therefore looks at the database before it changes anything (and before it applies any secret). If the database already has AWX tables, the restore stops and says why in the `Failure` condition and an event of the AWXRestore, and nothing has been changed:
+
+```bash
+$ kubectl get awxrestore restore1 -o jsonpath='{.status.conditions[?(@.type=="Failure")].message}'
+```
+
+You then have two options.
+
+1. Restore into another, empty database. Create the database (the user must be able to create objects in it, in PostgreSQL 15 or later that means owning it) and a Secret of type `unmanaged` for it, and point the restore at that Secret. The restored AWX uses it as its database too. The Secret in the backup is not applied, so it cannot replace yours, and the original database is not touched:
+
+   ```yaml
+   apiVersion: v1
+   kind: Secret
+   metadata:
+     name: restored-postgres-configuration
+     namespace: my-namespace
+   stringData:
+     host: other-db.example.com
+     port: "5432"
+     database: awx_restored
+     username: awx
+     password: <password>
+     sslmode: prefer
+     type: unmanaged
+   ---
+   apiVersion: awx.ansible.com/v1beta1
+   kind: AWXRestore
+   metadata:
+     name: restore1
+     namespace: my-namespace
+   spec:
+     deployment_name: mytower
+     backup_name: awxbackup-2021-04-22
+     spec_overrides:
+       postgres_configuration_secret: restored-postgres-configuration
+   ```
+
+2. Replace the data in the database on purpose, for example to recover that installation. Stop everything that uses the database, make sure you have a copy of it, and set `confirm_overwrite_external_database: true`. **This is destructive: everything in the database is lost.** The restore ends the connections of the database user, removes the objects that the user owns and restores the backup.
+
+An empty database needs no confirmation. Neither does a retry of the restore itself: the restore records the database it started to write to in `status.restoreDatabase`, and when a restore fails halfway (the database then has AWX tables), the next try of the same AWXRestore for that database empties it again. Changing the AWXRestore to point at another database starts the check again.
+
+`force_drop_db` is a separate setting: it chooses how an external database is emptied (`DROP DATABASE` and `CREATE DATABASE`, which needs the CREATEDB privilege, instead of removing the objects the database user owns). It does not confirm anything: a database with AWX tables still needs `confirm_overwrite_external_database: true`. The operator always recreates the database it manages itself, which has no data of its own at that point.
+
+With `postgres_skip_data: true` the restore does not write to the database and does not check it.
+
 Variable to define Pull policy.You can pass other options like `Always`, `always`, `Never`, `never`, `IfNotPresent`, `ifnotpresent`.
 
 ```
