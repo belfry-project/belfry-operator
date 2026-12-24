@@ -258,4 +258,39 @@ $upgrade/wait-for-status.sh awx src adminPasswordSecret
 [ -z "$(kubectl -n awx get awx src -o jsonpath='{.spec.idle_deployment}')" ] || fail "the instance is still idle"
 kubectl -n awx rollout status deployment/src-web --timeout=15m
 
+echo "== Restore an instance at once after it was deleted while the operator worked on it"
+# The run of the deleted instance is still going on when the restore creates
+# the new AWX resource of the same name. It must stop: the operator starts no
+# run for the new one before, and the restore waits for that run.
+create_database awx_again
+db_secret again-db awx_again
+kubectl -n awx patch awx src --type merge -p '{"spec": {"nginx_worker_processes": 2}}'
+deadline=$((SECONDS + 120))
+until [ "$(kubectl -n awx get awx src -o jsonpath='{.status.conditions[?(@.type=="Running")].reason}')" = Running ]; do
+  [ $SECONDS -lt $deadline ] || fail "the operator did not start to work on src"
+  sleep 1
+done
+old_uid="$(kubectl -n awx get awx src -o jsonpath='{.metadata.uid}')"
+kubectl -n awx delete awx src --wait --timeout=2m
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: at-once
+  namespace: awx
+spec:
+  deployment_name: src
+  backup_name: src-backup
+  spec_overrides:
+    postgres_configuration_secret: again-db
+YAML
+deadline=$((SECONDS + 900))
+until [ "$(kubectl -n awx get awxrestore at-once -o jsonpath='{.status.restoreComplete}')" = true ]; do
+  [ $SECONDS -lt $deadline ] || fail "the restore right after the deletion did not complete"
+  sleep 5
+done
+[ "$(kubectl -n awx get awx src -o jsonpath='{.metadata.uid}')" != "$old_uid" ] || fail "src is still the old resource"
+[ "$(psql_db awx_again "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data is not in the new database"
+$upgrade/wait-for-awx.sh "$image" src
+
 echo "all checks passed"
