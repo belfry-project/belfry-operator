@@ -101,3 +101,15 @@ wait_for_restore() {
     sleep 1
   done
 }
+
+# Wait until no Deployment, pod or migration Job of an instance is left. The pods
+# of a deleted instance end after its Deployments are gone, and wait_for_restore
+# must not take them for the pods of a restore that starts next:
+# wait_instance_gone INSTANCE
+wait_instance_gone() {
+  local deadline=$((SECONDS + 600))
+  while kubectl -n awx get deployments,jobs,pods -o name 2> /dev/null | grep -qE "/$1-(web|task|migration)"; do
+    [ $SECONDS -lt $deadline ] || fail "objects of $1 are left"
+    sleep 5
+  done
+}

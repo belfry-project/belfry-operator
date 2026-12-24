@@ -109,6 +109,7 @@ kubectl -n awx get secret src-db > /dev/null 2>&1 && fail "the restore applied t
 $upgrade/wait-for-status.sh awx dst postgresConfigurationSecret dst-db
 $upgrade/wait-for-status.sh awx dst adminPasswordSecret
 $upgrade/delete-instance.sh dst
+wait_instance_gone dst
 
 echo "== A restore that failed halfway is retried"
 db_secret retry-db awx_dst_retry
@@ -166,6 +167,7 @@ wait_for_restore retried dst awx_dst_retry safety-org
 [ -z "$(psql_db awx_dst_retry "SELECT to_regclass('public.main_left_behind')")" ] || fail "the retry did not empty the database"
 $upgrade/wait-for-status.sh awx dst adminPasswordSecret
 $upgrade/delete-instance.sh dst
+wait_instance_gone dst
 
 echo "== Restore into PostgreSQL 15, as a user without CREATEDB"
 # pg_restore 18 sends SET transaction_timeout, which servers before 17 refuse
@@ -213,6 +215,7 @@ message="$(failure_message awxrestore force-old)"
 [ "$(psql_db awx_old "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data was changed"
 kubectl -n awx delete awxrestore force-old old-server --wait
 $upgrade/delete-instance.sh dst
+wait_instance_gone dst
 PG_DEPLOY=external-pg
 
 echo "== Replace the database of a running instance on purpose, with confirmation"
