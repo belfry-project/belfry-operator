@@ -151,7 +151,9 @@ spec:
   spec_overrides:
     postgres_configuration_secret: retry-db
 YAML
-wait_for_failure awxrestore retried ""
+wait_for_failure awxrestore retried "Restoring the database"
+message="$(failure_message awxrestore retried)"
+[[ "$message" != *external-pg-test-password* ]] || fail "the error message has the password"
 $upgrade/wait-for-status.sh awxrestore retried restoreDatabase external-pg:5432/awx_dst_retry
 [ "$(kubectl -n awx get awxrestore retried -o jsonpath='{.status.restoreComplete}')" != true ] || fail "the truncated restore succeeded"
 # What the failed restore left: AWX tables, as when pg_restore stops halfway
@@ -164,6 +166,54 @@ wait_for_restore retried dst awx_dst_retry safety-org
 [ -z "$(psql_db awx_dst_retry "SELECT to_regclass('public.main_left_behind')")" ] || fail "the retry did not empty the database"
 $upgrade/wait-for-status.sh awx dst adminPasswordSecret
 $upgrade/delete-instance.sh dst
+
+echo "== Restore into PostgreSQL 15, as a user without CREATEDB"
+# pg_restore 18 sends SET transaction_timeout, which servers before 17 refuse
+PG_DEPLOY=external-pg15
+[ "$(psql_db postgres "SHOW server_version_num")" -lt 170000 ] || fail "the second server is not older than PostgreSQL 17"
+[ "$(psql_db postgres "SELECT rolcreatedb OR rolsuper FROM pg_roles WHERE rolname = 'awx'")" = f ] || fail "the awx user can create databases"
+create_database awx_old
+db_secret old-db awx_old
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: old-server
+  namespace: awx
+spec:
+  deployment_name: dst
+  backup_name: src-backup
+  spec_overrides:
+    postgres_configuration_secret: old-db
+YAML
+wait_for_restore old-server dst awx_old safety-org
+[ "$(awx_tables awx_old)" -gt 50 ] || fail "the AWX tables are not in the PostgreSQL 15 database"
+$upgrade/wait-for-status.sh awx dst adminPasswordSecret
+
+echo "== force_drop_db without CREATEDB is refused before anything is written"
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: force-old
+  namespace: awx
+spec:
+  deployment_name: dst
+  backup_name: src-backup
+  force_drop_db: true
+  confirm_overwrite_external_database: true
+  spec_overrides:
+    postgres_configuration_secret: old-db
+YAML
+wait_for_failure awxrestore force-old "CREATEDB"
+message="$(failure_message awxrestore force-old)"
+[[ "$message" == *"Nothing was written"* ]] || fail "the message does not say that nothing was written: $message"
+[[ "$message" == *"Without force_drop_db"* ]] || fail "the message does not name the alternative: $message"
+[ "$(psql_db postgres "SELECT count(*) FROM pg_database WHERE datname = 'awx_old'")" = 1 ] || fail "the database was dropped"
+[ "$(psql_db awx_old "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data was changed"
+kubectl -n awx delete awxrestore force-old old-server --wait
+$upgrade/delete-instance.sh dst
+PG_DEPLOY=external-pg
 
 echo "== Replace the database of a running instance on purpose, with confirmation"
 # The instance runs against the database again. The restore idles it first, so

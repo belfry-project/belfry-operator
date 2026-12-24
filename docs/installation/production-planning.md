@@ -35,6 +35,8 @@ Notes:
 - Do not use quotes or backslashes in the password.
 - Backup and restore use `pg_dump` and `pg_restore` with the values from the secret and do not use `sslmode`.
 - A managed database keeps its volume when you delete the instance.
+- **Connections.** Every web and task pod keeps many connections open. In one measurement (2 web and 2 task pods, an external PostgreSQL 15 with `max_connections=100`) the instance held 26 idle connections, and 79 while three jobs ran with some API use. At that point the server refused connections (`remaining connection slots are reserved`) and one job stayed `running` after its pod had finished until the task pods were replaced. This was one measurement on one setup, not a formula; measure `pg_stat_activity` on your own instance. Set `max_connections` of the server well above what the pods use (with a connection pooler, only session pooling works), and add a margin for each pod you scale up.
+- **Restore into an older server.** A restore into a PostgreSQL server older than 17 works: the operator writes the restore as SQL and runs it with `psql`, because `pg_restore` 18 sends a setting that older servers refuse. See [restoring a backup](../user-guide/database-configuration.md#restoring-a-backup-of-an-instance-with-an-external-database).
 
 ## Storage
 

@@ -46,8 +46,9 @@ jobs:
 
       - name: Start the external PostgreSQL server
         run: |
-          kubectl apply -f tests/external-db/postgres.yaml
+          kubectl apply -f tests/external-db/postgres.yaml -f tests/external-db/postgres15.yaml
           kubectl -n awx rollout status deployment/external-pg --timeout=10m
+          kubectl -n awx rollout status deployment/external-pg15 --timeout=10m
 
       - name: Restore with an external database
         run: tests/external-db/restore-test.sh "ghcr.io/belfry-project/belfry:$AWX_VERSION"
