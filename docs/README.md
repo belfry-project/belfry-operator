@@ -1,14 +1,14 @@
-# Building the Ansible AWX Operator Docs
+# Building the Belfry operator docs
 
-To build the AWX Operator docs locally:
+To build the operator docs locally:
 
-1. Clone the AWX operator repository.
+1. Clone [belfry-project/belfry-operator](https://github.com/belfry-project/belfry-operator).
 1. Preferrably, create a virtual environment for installing the dependencies.  
    a. `python3 -m venv venv`  
    b. `source venv/bin/activate`
 1. From the root directory:  
    a. `pip install -r docs/requirements.txt`  
-   b. `mkdocs build`
+   b. `mkdocs build --strict`
 1. View the docs in your browser:  
    a. `mkdocs serve`  
    b. Open your browser and navigate to `http://127.0.0.1:8000/`

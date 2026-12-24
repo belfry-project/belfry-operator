@@ -1,9 +1,9 @@
 # Extra Settings
 
-With `extra_settings` and `extra_settings_files`, you can pass multiple custom settings to AWX via the AWX Operator.
+With `extra_settings` and `extra_settings_files`, you can pass multiple custom settings to Belfry via the operator.
 
 !!! note
-    Parameters configured in `extra_settings` or `extra_settings_files` are set as read-only settings in AWX. As a result, they cannot be changed in the UI after deployment.
+    Parameters configured in `extra_settings` or `extra_settings_files` are set as read-only settings. As a result, they cannot be changed in the UI after deployment.
 
     If you need to change the setting after the initial deployment, you need to change it on the AWX CR spec (for `extra_settings`) or corresponding ConfigMap or Secret (for `extra_settings_files`). After updating ConfigMap or Secret, you need to restart the AWX pods to apply the changes.
 
@@ -27,10 +27,6 @@ spec:
   extra_settings:
     - setting: MAX_PAGE_SIZE
       value: "500"
-
-    # LDAP is deprecated
-    - setting: AUTH_LDAP_BIND_DN
-      value: "cn=admin,dc=example,dc=com"
 
     - setting: LOG_AGGREGATOR_LEVEL
       value: "'DEBUG'"
@@ -74,8 +70,7 @@ REMOTE_HOST_HEADERS = [
 ```
 
 ```python title="custom_passwords.py"
-SUBSCRIPTIONS_PASSWORD = "my-super-secure-subscription-password123!"
-REDHAT_PASSWORD = "my-super-secure-redhat-password123!"
+LOG_AGGREGATOR_PASSWORD = "my-super-secure-password123!"
 ```
 
 ```bash title="Create ConfigMap and Secret"
@@ -110,11 +105,12 @@ spec:
     - The keys in ConfigMaps or Secrets MUST be the name of python files and MUST end with `.py`
     - The keys in ConfigMaps or Secrets MUST consists of alphanumeric characters, `-`, `_` or `.`
     - The keys in ConfigMaps or Secrets are converted to the following strings, which MUST not exceed 63 characters
-        - Keys in ConfigMaps: `<instance name>-<KEY>-configmap`
-        - Keys in Secrets: `<instance name>-<KEY>-secret`
+        - Keys in ConfigMaps: `<instance name>-<key>-configmap`
+        - Keys in Secrets: `<instance name>-<key>-secret`
+        - In these names, the key is in lower case, and `_` and `.` are replaced by `-`. For the key `custom_job_settings.py` of the instance `awx-demo` this gives `awx-demo-custom-job-settings-py-configmap`.
     - Following keys are reserved and MUST NOT be used in ConfigMaps or Secrets
         - `credentials.py`
         - `execution_environments.py`
-        - `ldap.py`
+        - `ldap.py` (reserved, but unused: Belfry has no LDAP login)
 
     Refer to the Kubernetes documentations ([[1]](https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/config-map-v1/), [[2]](https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/secret-v1/), [[3]](https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/volume/), [[4]](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/)) for more information about character types and length restrictions.

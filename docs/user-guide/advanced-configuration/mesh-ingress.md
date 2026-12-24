@@ -1,8 +1,7 @@
 # Mesh Ingress
 
-The mesh ingress allows users to peer external execution and hop nodes into the AWX control plane.
+The mesh ingress allows users to peer external execution and hop nodes into the Belfry control plane.
 This guide focuses on how to enable and configure the mesh ingress.
-For more information about remote execution and hop nodes and how to create them, refer to the [Managing Capacity With Instances](https://ansible.readthedocs.io/projects/awx/en/latest/administration/instances.html) chapter of the AWX Administration Guide.
 
 ## Prerequisites
 
@@ -12,7 +11,7 @@ Every release of belfry-operator and Belfry supports the mesh ingress. There are
 
 !!! note
     The mesh ingress uses the `control_plane_ee_image` and `image_pull_policy` fields of the AWX instance to determine image and policy to be adopted.
-    Defaulted to `ghcr.io/belfry-project/belfry-ee:DEFAULT_AWX_VERSION` and `Always`.
+    Defaulted to `ghcr.io/belfry-project/belfry-ee:<version of the operator release>` and `Always`.
     Currently there are no dedicated parameters to specify the image and policy.
 
 ### On Red Hat OpenShift with Operator managed Route
@@ -31,13 +30,13 @@ spec:
   deployment_name: <awx instance name>
 ```
 
-### On Kubernetes with Operator managed Ingress (NGINX)
+### On Kubernetes with Operator managed Ingress
 
-To deploy a mesh ingress on Kubernetes cluster which has [NGINX Ingress Controller](https://www.nginx.com/products/nginx-ingress-controller/), create the AWXMeshIngress resource on the namespace where your AWX instance is running on.
+To deploy a mesh ingress on a Kubernetes cluster with an Ingress Controller, create the AWXMeshIngress resource on the namespace where your AWX instance is running on.
 
-Note that AWXMeshIngress requires [SSL Passthrough](https://kubernetes.github.io/ingress-nginx/user-guide/tls/#ssl-passthrough) enabled which is disabled by default. Ensure it is enabled on your NGINX Ingress Controller.
+The mesh ingress needs TLS passthrough: the Ingress Controller must pass the TLS connection to the mesh ingress without terminating it. Check how to enable it in the documentation of your Ingress Controller.
 
-By specifying `ingress_controller` as `nginx`, AWX Operator will generate Ingress resource that has `nginx.ingress.kubernetes.io/ssl-passthrough` annotation set to `"true"`.
+With `ingress_type: Ingress` the operator creates an Ingress resource. If you set `ingress_controller` to `nginx`, the operator adds the annotation `nginx.ingress.kubernetes.io/ssl-passthrough: "true"` to it. Use `ingress_annotations` to add the annotations that your own Ingress Controller needs.
 
 Example:
 
@@ -51,8 +50,7 @@ spec:
   deployment_name: <awx instance name>
 
   ingress_type: Ingress
-  ingress_controller: nginx
-  ingress_class_name: nginx
+  ingress_class_name: <ingress class name>
 
   external_hostname: <fqdn for mesh ingress>
 ```
@@ -61,7 +59,7 @@ spec:
 
 To deploy a mesh ingress on Kubernetes cluster which has [Traefik Kubernetes Ingress provider](https://doc.traefik.io/traefik/providers/kubernetes-ingress/), create the AWXMeshIngress resource on the namespace where your AWX instance is running on.
 
-Note that by deploying following AWXMeshIngress, AWX Operator will generate IngressRouteTCP resource that has `websecure` as an `entryPoints`. If this does not satisfy your requirement, refer to [User managed Ingress section](#on-kubernetes-with-user-managed-ingress) and  create an IngressRouteTCP resource manually.
+Note that by deploying following AWXMeshIngress, the operator generates an IngressRouteTCP resource that has `websecure` as an `entryPoints`. If this does not satisfy your requirement, refer to [User managed Ingress section](#on-kubernetes-with-user-managed-ingress) and  create an IngressRouteTCP resource manually.
 
 Example:
 
@@ -83,7 +81,7 @@ spec:
 ```
 
 !!! tip
-    AWX Operator supports both API groups `traefik.io` and `traefik.containo.us` in `ingress_api_version` for Traefik, but it is recommended to use `traefik.io` since `traefik.containo.us` is deprecated in Traefik v2.10 and is removed in Traefik v3. Refer to [Traefik documentation](https://doc.traefik.io/traefik/migration/v2/#v210) for more information about deprecation.
+    The operator supports both API groups `traefik.io` and `traefik.containo.us` in `ingress_api_version` for Traefik, but it is recommended to use `traefik.io` since `traefik.containo.us` is deprecated in Traefik v2.10 and is removed in Traefik v3. Refer to [Traefik documentation](https://doc.traefik.io/traefik/migration/v2/#v210) for more information about deprecation.
 
     If you can't see any IngressRouteTCP resources by `kubectl` command after deploying mesh ingress, you should fully qualify the resource name with API group, `kubectl get ingressroutetcp.traefik.io` or `kubectl get ingressroutetcp.traefik.containo.us` for example.
 
@@ -118,31 +116,7 @@ The requirements for user managed Ingress resource are as follows:
 - Having the same hostname as `external_hostname` in the AWXMeshIngress resource
 - Routing the traffic to port `27199` of the Service of the same name as the AWXMeshIngress resource
 
-These are example Ingress resources for NGINX and Traefik.
-
-```yaml
-# Ingress for NGINX Ingress Controller
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: <mesh ingress name>
-  annotations:
-    nginx.ingress.kubernetes.io/ssl-passthrough: "true"
-spec:
-  ingressClassName: nginx
-  rules:
-    - host: <fqdn for mesh ingress>
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: <mesh ingress name>
-                port:
-                  number: 27199
-```
+This is an example for the Traefik Kubernetes Ingress provider.
 
 ```yaml
 # Ingress for Traefik Kubernetes Ingress provider
@@ -167,7 +141,7 @@ spec:
 
 After AWXMeshIngress has been successfully created, a new Instance with the same name will be registered to AWX and will be visible on the Instance UI page
 
-![mesh ingress instance on AWX UI](./images/mesh-ingress-instance-on-awx-ui.png)
+![mesh ingress instance in the UI](./images/mesh-ingress-instance-on-awx-ui.png)
 
 The Instance should have at least 2 listener addresses.
 
@@ -181,13 +155,12 @@ In this example, the mesh ingress has two listener addresses:
 When selecting peer for new instance the mesh ingress instance should now be present as a option.
 ![peering to mesh ingress on awx ui](./images/peering-to-mesh-ingress-on-awx-ui.png)
 
-For more information about how to create external remote execution and hop nodes and configuring the mesh, see AWX Documentation on [Add a instance](https://ansible.readthedocs.io/projects/awx/en/latest/administration/instances.html#add-an-instance).
 
 ## Custom Resource Definitions
 
 ### AWXMeshIngress
 
-AWXMeshIngress controls the deployment and configuration of mesh ingress on AWX
+AWXMeshIngress controls the deployment and configuration of mesh ingress for Belfry
 
 | Name                                                                                                                          | Description                                                                                                                                                         |
 | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -203,7 +176,7 @@ AWXMeshIngressSpec is the description of the configuration for AWXMeshIngress.
 
 | Name                                     | Description                                                                                                                                                                                                                                 | Default                                        |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| **`deployment_name`** (string), required | Name of the AWX deployment to create the Mesh Ingress for.                                                                                                                                                                                  | `awx`                                          |
+| **`deployment_name`** (string), required | Name of the AWX deployment to create the Mesh Ingress for.                                                                                                                                                                                  | Required, no default                           |
 | **`ingress_type`** (string)              | Ingress type for ingress managed by the operator. Options: `none`, `Ingress`, `IngressRouteTCP`, `Route`                                                                                                                                    | `Route` (on OpenShift), `none` (on Kubernetes) |
 | **`external_hostname`** (string)         | External hostname is an optional field used for specifying the external hostname defined in an [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/). This parameter is automatically generated on OpenShift          | N/A                                            |
 | **`external_ipaddress`** (string)        | External IP Address is an optional field used for specifying the external IP address defined in an [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/)                                                              | N/A                                            |
@@ -211,6 +184,12 @@ AWXMeshIngressSpec is the description of the configuration for AWXMeshIngress.
 | **`ingress_annotations`** (string)       | Additional annotation on the ingress managed by the operator. This parameter is ignored when `ingress_type` is `Route`                                                                                                                      | `""`                                           |
 | **`ingress_controller`** (string)        | Special configuration for specific Ingress Controllers. This parameter is ignored when `ingress_type` is `Route`                                                                                                                            | `""`                                           |
 | **`ingress_class_name`** (string)        | The name of ingress class to use instead of the cluster default. see [IngressSpec](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/ingress-v1/#IngressSpec). This parameter is ignored when `ingress_type` is `Route` | `""`                                           |
+| **`route_annotations`** (string)         | Annotations to add to the OpenShift Route. Used when `ingress_type` is `Route`                                                                                                                                                              | `""`                                           |
+| **`image_pull_secrets`** (array)         | Image pull secrets for the mesh ingress containers                                                                                                                                                                                          | `[]`                                           |
+| **`node_selector`** (string)             | nodeSelector of the mesh ingress pod, as a literal block like `node_selector` of the AWX resource                                                                                                                                           | `""`                                           |
+| **`tolerations`** (string)               | Tolerations of the mesh ingress pod, as a literal block                                                                                                                                                                                     | `""`                                           |
+| **`topology_spread_constraints`** (string) | topologySpreadConstraints of the mesh ingress pod, as a literal block                                                                                                                                                                     | `""`                                           |
+| **`affinity`** (object)                  | Affinity rules of the mesh ingress pod                                                                                                                                                                                                      | `{}`                                           |
 
 #### AWXMeshIngressStatus
 

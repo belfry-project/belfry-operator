@@ -2,17 +2,19 @@
 
 ## PostgreSQL Version
 
-The default PostgreSQL version of belfry-operator is PostgreSQL 18 (the `quay.io/sclorg/postgresql-18-c10s` image). belfry-operator 1.0.0 and awx-operator 2.15.0 to 2.19.1 used PostgreSQL 15. You can find the default of a given version in the value of [supported_pg_version](https://github.com/belfry-project/belfry-operator/blob/main/roles/installer/vars/main.yml).
+The default PostgreSQL version of belfry-operator is PostgreSQL 18 (the `quay.io/sclorg/postgresql-18-c10s` image). belfry-operator 1.0.0 and awx-operator 2.15.0 to 2.19.1 used PostgreSQL 15; belfry-operator 1.1.0 and later use PostgreSQL 18. You can find the default of a given version in the value of [supported_pg_version](https://github.com/belfry-project/belfry-operator/blob/main/roles/installer/vars/main.yml).
 
-When the operator finds a managed database of an older PostgreSQL version (12, 13 or 15), it migrates the data: it scales down AWX, creates a new `<deployment-name>-postgres-18` StatefulSet with a new PVC, streams the data with `pg_dump` and `pg_restore`, and then removes the old StatefulSet, Service and NetworkPolicy. See [Upgrading the managed PostgreSQL database](../upgrade/upgrading.md#upgrading-the-managed-postgresql-database). External databases (a `postgres_configuration_secret` of type `unmanaged`) are never touched.
+When the operator finds a managed database of an older PostgreSQL version (12, 13 or 15), it migrates the data: it scales down AWX, creates a new `<deployment-name>-postgres-18` StatefulSet with a new PVC, streams the data with `pg_dump` and `pg_restore`, and then removes the old StatefulSet, Service and NetworkPolicy. See [Upgrading the managed PostgreSQL database](../upgrade/upgrading.md#upgrading-the-managed-postgresql-database). External databases (a `postgres_configuration_secret` that is not of type `managed`) are never touched.
 
-We only have coverage for the default version of PostgreSQL. Newer versions of PostgreSQL will likely work, but should only be configured as an external database. If your database is managed by the awx-operator (default if you don't specify a `postgres_configuration_secret`), then you should not override the default version as this may cause issues when awx-operator tries to upgrade your postgresql pod.
+We only test with the default version of PostgreSQL (18). Belfry runs on Django 5.2, which supports PostgreSQL 14 and newer, but the operator does not check the version of an external database. If your database is managed by the operator (the default when you don't specify a `postgres_configuration_secret`), do not override the default version, as this may cause issues when the operator upgrades your PostgreSQL pod.
 
 ## External PostgreSQL Service
 
-To configure AWX to use an external database, the Custom Resource needs to know about the connection details. To do this, create a k8s secret with those connection details and specify the name of the secret as `postgres_configuration_secret` at the CR spec level.
+To use an external database, create a Kubernetes secret with the connection details, and set the name of the secret as `postgres_configuration_secret` in the spec of the AWX resource. The secret must exist before you create the AWX resource, otherwise the operator stops with the error "PostgreSQL configuration ... not found".
 
-The secret should be formatted as follows:
+The operator does not create the database or the user on an external server. Create them first. The user needs to be able to create and change tables in the database, because Belfry creates its schema with its database migrations.
+
+The secret is formatted as follows:
 
 ```yaml
 ---
@@ -23,15 +25,25 @@ metadata:
   namespace: <target namespace>
 stringData:
   host: <external ip or url resolvable by the cluster>
-  port: <external port, this usually defaults to 5432>
+  port: "<external port, this usually defaults to 5432>"
   database: <desired database name>
   username: <username to connect as>
   password: <password to connect with>
   sslmode: prefer
-  target_session_attrs: read-write
   type: unmanaged
 type: Opaque
 ```
+
+| Key                    | Required | Description |
+| ---------------------- | -------- | ----------- |
+| `host`                 | yes      | Host name or IP address of the server, resolvable from the cluster. |
+| `port`                 | yes      | Port of the server. Usually `5432`. Put it in quotes. |
+| `database`             | yes      | Name of the database. |
+| `username`             | yes      | User to connect as. |
+| `password`             | yes      | Password of the user. |
+| `sslmode`              | no       | One of `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. Default: `prefer`. |
+| `target_session_attrs` | no       | One of `any`, `read-write`, `read-only`, `primary`, `standby`, `prefer-standby`. Default: not set, which means `any`. |
+| `type`                 | no       | `managed` for a database that the operator manages. Any other value, or no value, means an external database: the operator creates no PostgreSQL pod. |
 
 !!! warning
     Please ensure that the value for the variable `password` should _not_ contain single or double quotes (`'`, `"`) or backslashes (`\`) to avoid any issues during deployment, [backup](https://github.com/belfry-project/belfry-operator/tree/main/roles/backup) or [restoration](https://github.com/belfry-project/belfry-operator/tree/main/roles/restore).
@@ -40,9 +52,9 @@ type: Opaque
     It is possible to set a specific username, password, port, or database, but still have the database managed by the operator. In this case, when creating the postgres-configuration secret, the `type: managed` field should be added.
 
 !!! note
-    The variable `sslmode` is valid for `external` databases only. The allowed values are: `prefer`, `disable`, `allow`, `require`, `verify-ca`, `verify-full`.
+    `target_session_attrs` is only useful for clustered external databases. Of the allowed values, only `read-write` and `primary` make sense for Belfry, as you want to connect to a database node that offers write support.
 
-    The variable `target_session_attrs` is only useful for `clustered external` databases. The allowed values are: `any` (default), `read-write`, `read-only`, `primary`, `standby` and `prefer-standby`, whereby only `read-write` and `primary` really make sense in AWX use, as you want to connect to a database node that offers write support.
+    Backup and restore connect with `pg_dump` and `pg_restore` using the host, port, database, username and password from the secret. They do not use `sslmode` or `target_session_attrs`.
 
 Once the secret is created, you can specify it on your spec:
 
@@ -67,13 +79,17 @@ All AWX database connections (web, task, callback receiver, heartbeat and the li
 
 The connection attempt itself times out after 10 seconds (`connect_timeout`). `tcp_user_timeout` only concerns data the database has not acknowledged, so a long-running query is not interrupted. The options apply to TCP connections only and do not affect `sslmode` or `target_session_attrs`. To change anything else, set `DATABASES` in `extra_settings`, which is applied after these settings.
 
+The operator creates a NetworkPolicy for the pods of the instance. It allows all egress from the web and task pods, and egress on the database port (and DNS) for the backup, restore and migration pods, so an external database needs no extra policy in the namespace of the instance. If your cluster has other policies, make sure the pods can reach the database host and port.
+
+See [Planning a production install](../installation/production-planning.md) for what else to plan for the database.
+
 ## Migrating data from an old AWX instance
 
 For instructions on how to migrate from an older version of AWX, see [migration.md](../migration/migration.md).
 
 ## Managed PostgreSQL Service
 
-If you don't have access to an external PostgreSQL service, the AWX operator can deploy one for you along side the AWX instance itself.
+If you don't have access to an external PostgreSQL service, the operator can deploy one for you alongside the Belfry instance itself. It runs as one pod of the StatefulSet `<name>-postgres-18`, with one volume. There is no replication or failover.
 
 The following variables are customizable for the managed PostgreSQL service
 
@@ -83,8 +99,8 @@ The following variables are customizable for the managed PostgreSQL service
 | postgres_image_version                        | Image version to pull                                           | latest                                  |
 | postgres_resource_requirements                | PostgreSQL container (and initContainer) resource requirements  | requests: {cpu: 10m, memory: 64Mi}      |
 | postgres_storage_requirements                 | PostgreSQL container storage requirements                       | requests: {storage: 8Gi}                |
-| postgres_storage_class                        | PostgreSQL PV storage class                                     | Empty string                            |
-| postgres_priority_class                       | Priority class used for PostgreSQL pod                          | Empty string                            |
+| postgres_storage_class                        | PostgreSQL PV storage class                                     | Not set (the cluster default storage class) |
+| postgres_priority_class                       | Priority class used for PostgreSQL pod                          | Not set                                 |
 | postgres_extra_settings                       | PostgreSQL configuration settings to be added to postgresql.conf | `[]`                                    |
 
 Example of customization could be:
@@ -117,7 +133,7 @@ spec:
 ## PostgreSQL Extra Settings
 
 !!! warning "Deprecation Notice"
-    The `postgres_extra_args` parameter is **deprecated** and should no longer be used. Use `postgres_extra_settings` instead for configuring PostgreSQL parameters. The `postgres_extra_args` parameter will be removed in a future version of the AWX operator.
+    The `postgres_extra_args` parameter is **deprecated** and should no longer be used. Use `postgres_extra_settings` instead for configuring PostgreSQL parameters. The `postgres_extra_args` parameter will be removed in a future version of the operator.
 
 You can customize PostgreSQL configuration by adding settings to the `postgresql.conf` file using the `postgres_extra_settings` parameter. This allows you to tune PostgreSQL performance, security, and behavior according to your specific requirements.
 
@@ -184,7 +200,7 @@ We recommend you use the default sclorg image. If you are coming from a deployme
 
 If you set `postgres_image` or `postgres_image_version` in your AWX spec, the operator uses that image for the new `-postgres-18` StatefulSet. Remove these fields (or point them to a PostgreSQL 18 image with the same conventions) before you upgrade the operator; a PostgreSQL 15 image there would be migrated into a PostgreSQL 15 database that the operator treats as 18.
 
-You can no longer configure a custom `postgres_data_path` because it is hardcoded in the quay.io/sclorg/postgresql-18-c10s image.
+You cannot configure a custom `postgres_data_path`, because the path is fixed in the quay.io/sclorg/postgresql-18-c10s image.
 
 If you override the postgres image to use a custom postgres image like postgres:18 for example, the default data directory path may be different. These images cannot be used interchangeably.
 

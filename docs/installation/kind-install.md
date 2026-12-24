@@ -1,17 +1,8 @@
-# AWX Operator on Kind
+# Belfry operator on Kind
 
 ## Kind Install
 
-Install Kind by running the following. Refer to the [official Kind documentation](https://kind.sigs.k8s.io/docs/user/quick-start/) for more information.
-
-```sh
-# For Intel Macs
-[ $(uname -m) = x86_64 ] && curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.20.0/kind-darwin-amd64
-# For M1 / ARM Macs
-[ $(uname -m) = arm64 ] && curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.20.0/kind-darwin-arm64
-chmod +x ./kind
-mv ./kind /some-dir-in-your-PATH/kind
-```
+Install Kind as described in the [Kind quick start](https://kind.sigs.k8s.io/docs/user/quick-start/#installation). You also need `kubectl`.
 
 ### Create the Kind cluster
 
@@ -42,13 +33,9 @@ Set cluster context for kubectl
 kubectl cluster-info --context kind-kind
 ```
 
-Install NGINX Ingress Controller
+This example uses a NodePort, so you do not need an ingress controller.
 
-```sh
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
-```
-
-## AWX
+## Belfry
 
 Set the namespace context
 
@@ -56,27 +43,20 @@ Set the namespace context
 kubectl config set-context --current --namespace=awx
 ```
 
-Checkout the tag you want to install from
+Create a file named `kustomization.yaml` in an empty directory. Include the following. Find the latest tag on the [releases page](https://github.com/belfry-project/belfry-operator/releases).
 
-```sh
-git checkout <tag>
-```
-
-Create a file named `kustomization.yaml` in the root of your local awx-operator clone. Include the following:
-
-```sh
+```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  # Find the latest tag here: https://github.com/belfry-project/belfry-operator/releases
   - github.com/belfry-project/belfry-operator/config/default?ref=<tag>
 
-# Set the image tags to match the git version from above
+# Set the image tag to match the ref above
 images:
   - name: ghcr.io/belfry-project/belfry-operator
     newTag: <tag>
 
-# Specify a custom namespace in which to install AWX
+# The namespace in which to install Belfry
 namespace: awx
 ```
 
@@ -99,13 +79,13 @@ spec:
   nodeport_port: 32000
 ```
 
-Create your AWX CR
+Create the AWX resource (the resource kind is still called `AWX`)
 
 ```sh
 kubectl create -f awx-cr.yaml
 ```
 
-Your AWX instance should now be reachable at <http://localhost:32000/>
+Belfry should now be reachable after a few minutes at <http://localhost:32000/>. The admin password is in the secret `awx-demo-admin-password`, see [Basic Install](basic-install.md#log-in).
 
 !!! note
     If you configured a custom `nodeport_port`, you can find it by running `kubectl -n awx get svc awx-demo-service`

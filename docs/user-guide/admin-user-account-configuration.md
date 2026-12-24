@@ -6,7 +6,7 @@ There are three variables that are customizable for the admin user account creat
 | --------------------- | -------------------------------------------- | ------------------ |
 | admin_user            | Name of the admin user                       | `admin`            |
 | admin_email           | Email of the admin user                      | `test@example.com` |
-| admin_password_secret | Secret that contains the admin user password | Empty string       |
+| admin_password_secret | Secret that contains the admin user password | Not set            |
 
 !!! warning
     `admin_password_secret` must be a Kubernetes secret and not your text clear password.

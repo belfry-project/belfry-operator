@@ -13,7 +13,7 @@ Images: `ghcr.io/belfry-project/belfry-operator`. A Helm chart is available in [
 
 ## Documentation
 
-The Belfry documentation is available at <https://belfry-project.github.io/>. The operator documentation in [docs/](https://github.com/belfry-project/belfry-operator/tree/main/docs) is based on the [AWX Operator documentation](https://ansible.readthedocs.io/projects/awx-operator/).
+The Belfry documentation is available at <https://belfry-project.github.io/>. The operator documentation is published at <https://belfry-project.github.io/docs/operator/>. Its sources are in [docs/](https://github.com/belfry-project/belfry-operator/tree/main/docs). It is based on the [AWX Operator documentation](https://ansible.readthedocs.io/projects/awx-operator/).
 
 AWX and Ansible are trademarks of Red Hat, Inc. Belfry is not affiliated with or endorsed by Red Hat, Inc.
 

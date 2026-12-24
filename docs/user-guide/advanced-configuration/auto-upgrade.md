@@ -1,13 +1,13 @@
 # Auto upgrade
 
 With this parameter you can influence the behavior during an operator upgrade.  
-If set to `true`, the operator will upgrade the specific instance directly.  
-When the value is set to `false`, and we have a running deployment, the operator will not update the AWX instance.  
-This can be useful when you have multiple AWX instances which you want to upgrade step by step instead of all at once.  
+If set to `true`, the operator upgrades the instance directly.  
+When the value is set to `false`, and the instance has running deployments, the operator does not update the instance.  
+This can be useful when you have multiple instances which you want to upgrade step by step instead of all at once.  
 
 | Name         | Description                        | Default |
 | -------------| ---------------------------------- | ------- |
-| auto_upgrade | Automatic upgrade of AWX instances | true    |
+| auto_upgrade | Automatic upgrade of instances | true    |
 
 Example configuration of `auto_upgrade` parameter
 
@@ -26,12 +26,12 @@ Changing flags:
 - wait until the upgrade process of that instance is finished
 - change the auto_upgrade flag on your AWX object back to false  
 
-Delete the deployment:
+Delete a deployment:
 
-- delete the deployment object of your AWX instance
+- delete the web or the task deployment of your instance. The operator creates the instance again, with the new version, because one of them is missing:
 
     ```sh
-    kubectl -n awx delete deployment <yourInstanceName> 
+    kubectl -n awx delete deployment <yourInstanceName>-web
     ```
 
 - wait until the instance gets redeployed
