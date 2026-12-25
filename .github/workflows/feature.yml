@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     name: Push devel image
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0  # needed so that git describe --tag works
 
@@ -28,6 +28,16 @@ jobs:
       - name: Set IMAGE_TAG_BASE
         run: |
           echo "IMAGE_TAG_BASE=ghcr.io/${OWNER_LC}/belfry-operator" >>${GITHUB_ENV}
+
+      # The image is tagged with `git describe`. On a commit that carries a
+      # release tag this is the release version itself, and the push would
+      # overwrite the release image (without its attestation).
+      - name: Refuse release versions
+        run: |
+          if [[ "${VERSION}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "::error::${VERSION} is a release version; push a commit to the branch first"
+            exit 1
+          fi
 
       - name: Log in to registry
         run: |
