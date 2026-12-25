@@ -88,15 +88,21 @@
         namespace: "{{ ansible_operator_meta.namespace }}"
         name: "{{ _migration_check_job_name }}"
       register: _migration_check
-      until:
-        - _migration_check.resources | default([]) | length > 0
-        - >-
-          (_migration_check.resources[0].status.succeeded | default(0) | int) == 1
-          or (_migration_check.resources[0].status.failed | default(0) | int) > 0
+      until: >-
+        _run_resource_gone | bool
+        or ((_migration_check.resources | default([]) | length) > 0
+            and ((_migration_check.resources[0].status.succeeded | default(0) | int) == 1
+                 or (_migration_check.resources[0].status.failed | default(0) | int) > 0))
       retries: 120
       delay: 5
       ignore_errors: true
       when: _migration_check_created is not failed
+
+    # The Job is removed with the AWX resource of this run, so this wait could
+    # not end; stop before anything else is changed for a resource that is gone.
+    # With a resource that still exists, a check that did not finish stops the pods.
+    - name: Stop when the AWX resource of this run no longer exists
+      include_tasks: check_run_current.yml
 
     # Only a Job that succeeded means that there are no migrations to run. A
     # failed Job (pending migrations, or no way to tell), one that did not
@@ -169,14 +175,28 @@
             label_selectors:
               - "app.kubernetes.io/name={{ item.metadata.name }}"
           register: _old_pods
-          until:
-            - _old_pods is succeeded
-            - _old_pods.resources | rejectattr('status.phase', 'in', ['Succeeded', 'Failed']) | list | length == 0
+          until: >-
+            _run_resource_gone | bool
+            or (_old_pods is succeeded
+                and _old_pods.resources | rejectattr('status.phase', 'in', ['Succeeded', 'Failed']) | list | length == 0)
           delay: 5
           retries: "{{ (((termination_grace_period_seconds | default(30) | int) + 300) / 5) | int }}"
           loop: "{{ _old_image_deployments }}"
           loop_control:
             label: "{{ item.metadata.name }}"
+
+        - name: Stop when the AWX resource of this run no longer exists
+          include_tasks: check_run_current.yml
+
+        # The wait above also ends when the resource is gone, which the task
+        # before has dealt with: the resource exists, so the pods must have ended
+        - name: Do not migrate while pods of the old image are still running
+          ansible.builtin.assert:
+            that:
+              - _old_pods.results | map(attribute='resources') | flatten
+                | rejectattr('status.phase', 'in', ['Succeeded', 'Failed']) | list | length == 0
+            fail_msg: >-
+              Pods of the old image are still running; the migration does not start until they have ended. Trying again.
 
         - name: Apply the deployments after the migration
           ansible.builtin.set_fact:
