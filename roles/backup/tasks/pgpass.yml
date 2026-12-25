@@ -1,0 +1,28 @@
+---
+# The password of the database goes into the management pod as a file that libpq
+# reads (PGPASSFILE). It travels in the stream of a copy, not in the command line
+# of an exec call: the command line is part of the URL of the call, which API
+# server audit logs, proxies and load balancers record. Needs _pgpass_user and
+# _pgpass_password. The file is in the container only; it goes with the pod.
+- name: Write the password file in the management pod
+  k8s_cp:
+    namespace: "{{ backup_pvc_namespace }}"
+    pod: "{{ ansible_operator_meta.name }}-db-management"
+    container: "{{ ansible_operator_meta.name }}-db-management"
+    remote_path: /tmp/.pgpass-belfry
+    content: |
+      *:*:*:{{ _escaped_user }}:{{ _escaped_password }}
+  vars:
+    # a colon or a backslash in a field of the file is written after a backslash
+    _escaped_user: >-
+      {{ _pgpass_user | string | regex_replace('([\\:])', '\\\1') }}
+    _escaped_password: >-
+      {{ _pgpass_password | string | regex_replace('([\\:])', '\\\1') }}
+  no_log: "{{ no_log }}"
+
+- name: Make the password file private
+  k8s_exec:
+    namespace: "{{ backup_pvc_namespace }}"
+    pod: "{{ ansible_operator_meta.name }}-db-management"
+    container: "{{ ansible_operator_meta.name }}-db-management"
+    command: chmod 600 /tmp/.pgpass-belfry

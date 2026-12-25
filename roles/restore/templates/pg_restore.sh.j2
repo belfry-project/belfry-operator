@@ -13,7 +13,6 @@
 {%- set port = awx_postgres_port | string | quote -%}
 {%- set user = awx_postgres_user | string | quote -%}
 {%- set database = awx_postgres_database | string | quote -%}
-{%- set password = awx_postgres_pass | string | quote -%}
 {%- set flags = restore_recreate_db | bool | ternary('', '--clean --if-exists') -%}
 {%- set tower_db = (backup_dir ~ '/tower.db') | quote -%}
 function end_keepalive {
@@ -36,22 +35,23 @@ done &
 keepalive_pid=$!
 trap 'end_keepalive "$keepalive_file" "$keepalive_pid"' EXIT SIGINT SIGTERM
 echo keepalive_pid: $keepalive_pid
+export PGPASSFILE=/tmp/.pgpass-belfry
 set -e -o pipefail
 {% if restore_recreate_db | bool %}
-PGPASSWORD={{ password }} psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d postgres -p {{ port }} -c {{ ('DROP DATABASE IF EXISTS "' ~ (awx_postgres_database | string | replace('"', '""')) ~ '" WITH (FORCE);') | quote }} ;
-PGPASSWORD={{ password }} psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d postgres -p {{ port }} -c {{ ('CREATE DATABASE "' ~ (awx_postgres_database | string | replace('"', '""')) ~ '" WITH OWNER = "' ~ (awx_postgres_user | string | replace('"', '""')) ~ '";') | quote }} ;
+psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d postgres -p {{ port }} -c {{ ('DROP DATABASE IF EXISTS "' ~ (awx_postgres_database | string | replace('"', '""')) ~ '" WITH (FORCE);') | quote }} ;
+psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d postgres -p {{ port }} -c {{ ('CREATE DATABASE "' ~ (awx_postgres_database | string | replace('"', '""')) ~ '" WITH OWNER = "' ~ (awx_postgres_user | string | replace('"', '""')) ~ '";') | quote }} ;
 {% endif %}
 {% if restore_reset_db | bool %}
-PGPASSWORD={{ password }} psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }} -c 'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename = current_user;' -c 'DROP OWNED BY CURRENT_USER CASCADE;' ;
+psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }} -c 'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename = current_user;' -c 'DROP OWNED BY CURRENT_USER CASCADE;' ;
 {% endif %}
-server_version_num=$(PGPASSWORD={{ password }} psql -X -tA -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }} -c 'SHOW server_version_num')
+server_version_num=$(psql -X -tA -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }} -c 'SHOW server_version_num')
 echo "PostgreSQL server_version_num: $server_version_num"
 if [ "$server_version_num" -lt 170000 ]; then
-  PGPASSWORD={{ password }} pg_restore {{ flags }} --no-owner --no-acl -f - {{ tower_db }} \
+  pg_restore {{ flags }} --no-owner --no-acl -f - {{ tower_db }} \
     | LC_ALL=C sed -E '1,/^(COPY|CREATE|ALTER) /{/^SET transaction_timeout = 0;$/d}' \
-    | PGPASSWORD={{ password }} psql -X -q -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }}
+    | psql -X -q -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }}
 else
-  PGPASSWORD={{ password }} pg_restore {{ flags }} --no-owner --no-acl -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }} {{ tower_db }}
+  pg_restore {{ flags }} --no-owner --no-acl -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }} {{ tower_db }}
 fi
 PG_RC=$?
 set +e +o pipefail

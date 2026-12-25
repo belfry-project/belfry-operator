@@ -23,6 +23,13 @@
         postgres_pod_name: "{{ postgres_pod['resources'][0]['metadata']['name'] }}"
   when: awx_postgres_type == 'managed'
 
+- name: Put the database password in the management pod
+  include_tasks: pgpass.yml
+  vars:
+    _pgpass_user: "{{ awx_postgres_user }}"
+    _pgpass_password: "{{ awx_postgres_pass }}"
+  no_log: "{{ no_log }}"
+
 # force_drop_db drops the database and creates it again, which needs CREATEDB
 # (or a superuser) and the ownership of the database. A user without them could
 # drop the database and then not create it: check before anything is written.
@@ -39,7 +46,7 @@
         pod: "{{ ansible_operator_meta.name }}-db-management"
         container: "{{ ansible_operator_meta.name }}-db-management"
         command: >-
-          env PGPASSWORD={{ awx_postgres_pass | string | quote }}
+          env PGPASSFILE=/tmp/.pgpass-belfry
           psql -X -tA -F ' ' -v ON_ERROR_STOP=1
           -h {{ awx_postgres_host | string | quote }} -p {{ awx_postgres_port | string | quote }}
           -U {{ awx_postgres_user | string | quote }} -d postgres

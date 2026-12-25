@@ -83,6 +83,13 @@
       set_fact:
         restore_target_id: "{{ _target_host }}:{{ _target_port }}/{{ _target_database }}"
 
+    - name: Put the database password in the management pod
+      include_tasks: pgpass.yml
+      vars:
+        _pgpass_user: "{{ _target_user }}"
+        _pgpass_password: "{{ _target_pass }}"
+      no_log: "{{ no_log }}"
+
     # AWX tables are main_* and conf_setting; django_migrations is Django's own
     - name: Count the AWX tables in the database
       kubernetes.core.k8s_exec:
@@ -90,7 +97,7 @@
         pod: "{{ ansible_operator_meta.name }}-db-management"
         container: "{{ ansible_operator_meta.name }}-db-management"
         command: >-
-          env PGPASSWORD={{ _target_pass | string | quote }}
+          env PGPASSFILE=/tmp/.pgpass-belfry
           psql -X -tA -v ON_ERROR_STOP=1
           -h {{ _target_host | string | quote }} -p {{ _target_port | string | quote }}
           -U {{ _target_user | string | quote }} -d {{ _target_database | string | quote }}
