@@ -56,6 +56,29 @@ stop_sampler() { kill "$sampler_pid" 2> /dev/null || true; }
 # Columns: time pods job_pods web_replicas task_replicas annotated
 trap stop_sampler EXIT
 
+# Wait until the operator has no reconcile running for the instance. A run that
+# is still going on, or a further one right after a change, reads what the
+# test changes meanwhile (the Jobs it deletes, the database it makes read-only)
+# and would create the Job of the previous image again. The Running reason must
+# differ from "Running" at five checks in a row (two seconds apart).
+wait_operator_idle() {
+  local deadline=$((SECONDS + 900)) idle=0
+  while [ "$idle" -lt 5 ]; do
+    [ $SECONDS -lt $deadline ] || fail "the operator is still working on mig"
+    if [ "$(kubectl -n awx get awx mig -o jsonpath='{.status.conditions[?(@.type=="Running")].reason}' 2> /dev/null)" = Running ]; then
+      idle=0
+    else
+      idle=$((idle + 1))
+    fi
+    sleep 2
+  done
+}
+# Failed migration Jobs of an image: failed_migrations IMAGE
+failed_migrations() {
+  kubectl -n awx get jobs -o json | jq --arg image "$1" \
+    '[.items[] | select((.metadata.name | startswith("mig-migration-")) and .spec.template.spec.containers[0].image == $image) | .status.failed // 0] | add // 0'
+}
+
 echo "== External database and an instance of $new_version with replicas"
 psql_db postgres "CREATE DATABASE awx_mig OWNER awx"
 kubectl -n awx apply -f - <<'YAML'
@@ -107,6 +130,7 @@ awk -F'\t' '$2 < 4 || $4 < 2 || $5 < 2 {bad = 1} END {exit bad}' "$sampler_log" 
 [ "$(spec_replicas task)" = 2 ] || fail "task replicas changed"
 
 echo "== Image change without pending migrations: nothing is stopped"
+wait_operator_idle
 start_sampler
 kubectl -n awx patch awx mig --type merge -p "{\"spec\": {\"image_version\": \"$old_version\"}}"
 $upgrade/wait-for-awx.sh "$repo:$old_version" mig
@@ -117,6 +141,9 @@ awk -F'\t' '$4 < 2 || $5 < 2 || $6 > 0 {bad = 1} END {exit bad}' "$sampler_log" 
 [ "$(spec_replicas task)" = 2 ] || fail "task replicas changed"
 
 echo "== Image change with a pending migration that fails: the old pods stay stopped"
+# After the image change before, the operator runs once more; it would create
+# the Job of the old image again once the Jobs below are deleted
+wait_operator_idle
 # A migration that is pending and can run again: the last data migration of conf
 psql_db awx_mig "DELETE FROM django_migrations WHERE app = 'conf' AND name = '0016_remove_tacacs_plus_auth_conf'"
 # A migration Job that succeeded for an image stays and counts as "migrated" for
@@ -128,7 +155,7 @@ psql_db postgres "ALTER ROLE awx SET default_transaction_read_only = on"
 start_sampler
 kubectl -n awx patch awx mig --type merge -p "{\"spec\": {\"image_version\": \"$new_version\"}}"
 deadline=$((SECONDS + 1200))
-until [ "$(kubectl -n awx get jobs -o json | jq '[.items[] | select(.metadata.name | startswith("mig-migration-")) | .status.failed // 0] | add // 0')" -ge 1 ]; do
+until [ "$(failed_migrations "$repo:$new_version")" -ge 1 ]; do
   [ $SECONDS -lt $deadline ] || fail "the migration Job did not fail"
   sleep 10
 done
@@ -174,6 +201,7 @@ done
 [ "$(psql_db awx_mig "SELECT count(*) FROM main_organization WHERE name = 'migration-org'")" = 1 ] || fail "data is gone"
 
 echo "== auto_upgrade: false does not touch the running instance"
+wait_operator_idle
 start_sampler
 kubectl -n awx patch awx mig --type merge -p "{\"spec\": {\"auto_upgrade\": false, \"image_version\": \"$old_version\"}}"
 sleep 120
