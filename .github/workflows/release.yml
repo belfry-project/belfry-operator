@@ -156,14 +156,14 @@ jobs:
       AWX_VERSION: ${{ needs.setup.outputs.awx_version }}
       TAG: ${{ needs.setup.outputs.image_tag }}-${{ matrix.arch.suffix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.setup.outputs.ref }}
           show-progress: false
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -224,7 +224,7 @@ jobs:
     steps:
       # The same SBOM the publish job attaches to the release (linux/amd64)
       - name: Generate the SBOM of the operator image
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
           image: ghcr.io/${{ github.repository_owner }}/belfry-operator:${{ needs.setup.outputs.image_tag }}-amd64
           format: spdx-json
@@ -259,12 +259,12 @@ jobs:
       DOCKER_API_VERSION: "1.44"
       DEBUG_OUTPUT_DIR: /tmp/awx_operator_molecule_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.setup.outputs.ref }}
           show-progress: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.14"
 
@@ -287,7 +287,7 @@ jobs:
 
       - name: Upload the debug output if molecule fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: molecule-${{ strategy.job-index }}
           path: ${{ env.DEBUG_OUTPUT_DIR }}
@@ -321,7 +321,7 @@ jobs:
       VERSION: ${{ needs.setup.outputs.version }}
       IMAGE: ghcr.io/belfry-project/belfry-operator:${{ needs.setup.outputs.image_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.setup.outputs.ref }}
           show-progress: false
@@ -339,12 +339,15 @@ jobs:
           grep -n "image: ghcr.io/belfry-project/belfry-operator" belfry-operator.yaml
           sha256sum belfry-operator.yaml | tee belfry-operator.yaml.sha256
 
-      - name: Keep the manifest as a workflow artifact (dry run)
-        if: needs.setup.outputs.dry_run == 'true'
-        uses: actions/upload-artifact@v4
+      # In a dry run this is the only copy of the manifest; for a release the
+      # attest-manifest job takes the file from here (the same bytes as the
+      # release asset).
+      - name: Keep the manifest as a workflow artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: belfry-operator-manifest
           path: belfry-operator.yaml*
+          overwrite: true  # a rerun of the failed job replaces the earlier upload
 
       - name: Attach the manifest to the GitHub release
         if: needs.setup.outputs.dry_run != 'true'
@@ -387,3 +390,28 @@ jobs:
           EOF
             gh release edit "${VERSION}" --notes-file body.md
           fi
+
+  # Signed statement of which repository, commit and workflow rendered the
+  # manifest. Verify a download with:
+  #   gh attestation verify belfry-operator.yaml --repo belfry-project/belfry-operator --source-ref refs/tags/<version>
+  # A separate job, so that only this one gets the OIDC token (id-token), not
+  # the job that downloads kustomize and holds contents: write.
+  attest-manifest:
+    needs: manifests
+    name: Attest the install manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: belfry-operator-manifest
+          path: manifest
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: manifest/belfry-operator.yaml
