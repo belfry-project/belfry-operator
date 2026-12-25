@@ -1,0 +1,30 @@
+---
+# session_cookie_secure and csrf_cookie_secure: `auto` (the default) sets the Secure flag when the resource
+# shows that the instance is reached over https (see filter_plugins/cookie_secure.py), anything else is a
+# yes or a no that always wins. The result is in _session_cookie_secure and _csrf_cookie_secure.
+- name: Find out if the instance is reached over https
+  set_fact:
+    _cookie_https_access: >-
+      {{ {
+        'ingress_type': ingress_type,
+        'ingress_hosts': ingress_hosts,
+        'hostname': hostname,
+        'ingress_tls_secret': ingress_tls_secret,
+        'ingress_annotations': ingress_annotations,
+        'service_type': service_type,
+        'loadbalancer_protocol': loadbalancer_protocol
+      } | cookie_https_access }}
+
+- name: Set the Secure flag of the session cookie
+  set_fact:
+    _session_cookie_secure: "{{ _cookie_https_access['https'] if (session_cookie_secure | string | trim | lower) == 'auto' else (session_cookie_secure | bool) }}"
+    _session_cookie_secure_status: >-
+      {{ (_cookie_https_access['https'] if (session_cookie_secure | string | trim | lower) == 'auto' else (session_cookie_secure | bool)) | string | lower }}
+      ({{ 'auto: ' ~ _cookie_https_access['reason'] if (session_cookie_secure | string | trim | lower) == 'auto' else 'set in the resource' }})
+
+- name: Set the Secure flag of the CSRF cookie
+  set_fact:
+    _csrf_cookie_secure: "{{ _cookie_https_access['https'] if (csrf_cookie_secure | string | trim | lower) == 'auto' else (csrf_cookie_secure | bool) }}"
+    _csrf_cookie_secure_status: >-
+      {{ (_cookie_https_access['https'] if (csrf_cookie_secure | string | trim | lower) == 'auto' else (csrf_cookie_secure | bool)) | string | lower }}
+      ({{ 'auto: ' ~ _cookie_https_access['reason'] if (csrf_cookie_secure | string | trim | lower) == 'auto' else 'set in the resource' }})

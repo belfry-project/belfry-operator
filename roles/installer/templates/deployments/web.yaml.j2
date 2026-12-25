@@ -63,6 +63,9 @@ spec:
           value: "{{ uwsgi_listen_queue_size }}"
 {% endif %}
       serviceAccountName: '{{ ansible_operator_meta.name }}'
+{% if not web_automount_service_account_token | bool %}
+      automountServiceAccountToken: false
+{% endif %}
 {% if image_pull_secret is defined %}
       imagePullSecrets:
         - name: {{ image_pull_secret }}

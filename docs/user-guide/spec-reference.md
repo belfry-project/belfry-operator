@@ -31,7 +31,7 @@ To see the text from the CRD on your cluster, run for example `kubectl explain a
 | `control_plane_ee_image` | string | not set | Registry path to the Execution Environment container image to use on control plane pods | [deploying a specific version of awx](advanced-configuration/deploying-a-specific-version-of-awx.md) |
 | `control_plane_priority_class` | string | not set | Assign a preexisting priority class to the control plane pods |  |
 | `create_preload_data` | boolean | `true` | Whether to run `awx-manage create_preload_data` when the instance is initialized, which creates the demo data. |  |
-| `csrf_cookie_secure` | string | `false` | Set csrf cookie secure mode for web | [csrf cookie secure setting](advanced-configuration/csrf-cookie-secure-setting.md) |
+| `csrf_cookie_secure` | string | `auto` | Set csrf cookie secure mode for web (auto, true or false) | [csrf cookie secure setting](advanced-configuration/csrf-cookie-secure-setting.md) |
 | `deployment_type` | string | `awx` | Prefix of the names and labels of the objects. Keep the default. |  |
 | `development_mode` | boolean | `false` | For development only. Mounts the host path `/awx_devel` into the pods. |  |
 | `ee_extra_env` | string | not set | Extra environment variables of the ee container, as a literal block. | [exporting environment variables to containers](advanced-configuration/exporting-environment-variables-to-containers.md) |
@@ -150,7 +150,7 @@ To see the text from the CRD on your cluster, run for example `kubectl explain a
 | `service_annotations` | string | not set | Annotations to add to the service | [network and tls configuration](network-and-tls-configuration.md) |
 | `service_labels` | string | not set | Additional labels to apply to the service | [network and tls configuration](network-and-tls-configuration.md) |
 | `service_type` | string | `ClusterIP` | The service type to be used on the deployed instance Allowed: `LoadBalancer`, `loadbalancer`, `ClusterIP`, `clusterip`, `NodePort`, `nodeport`. | [network and tls configuration](network-and-tls-configuration.md) |
-| `session_cookie_secure` | string | `false` | Set session cookie secure mode for web | [session cookie secure setting](advanced-configuration/session-cookie-secure-setting.md) |
+| `session_cookie_secure` | string | `auto` | Set session cookie secure mode for web (auto, true or false) | [session cookie secure setting](advanced-configuration/session-cookie-secure-setting.md) |
 | `set_self_labels` | boolean | `true` | Maintain some of the recommended `app.kubernetes.io/*` labels on the resource (self) |  |
 | `task_affinity` | object | `{}` | If specified, the pod's scheduling constraints | [assigning awx pods to specific nodes](advanced-configuration/assigning-awx-pods-to-specific-nodes.md) |
 | `task_annotations` | string | not set | Task deployment annotations. This will override the general annotations parameter for the Task deployment. |  |
@@ -181,6 +181,7 @@ To see the text from the CRD on your cluster, run for example `kubectl explain a
 | `web_affinity` | object | `{}` | If specified, the pod's scheduling constraints | [assigning awx pods to specific nodes](advanced-configuration/assigning-awx-pods-to-specific-nodes.md) |
 | `web_annotations` | string | not set | Web deployment annotations. This will override the general annotations parameter for the Web deployment. |  |
 | `web_args` | array | `[/usr/bin/launch_awx_web.sh]` | Arguments of the command of the web container. |  |
+| `web_automount_service_account_token` | boolean | `true` | Mount the token of the service account into the web pod. Set to `false` when no credential test needs the identity of the pod (Vault Kubernetes authentication). | [service account](advanced-configuration/service-account.md) |
 | `web_command` | array | `[]` | Command of the web container. Empty: the command of the image. |  |
 | `web_extra_env` | string | not set | Extra environment variables of the web container, as a literal block. | [exporting environment variables to containers](advanced-configuration/exporting-environment-variables-to-containers.md) |
 | `web_extra_volume_mounts` | string | not set | Specify volume mounts to be added to the Web container | [custom volume and volume mount options](advanced-configuration/custom-volume-and-volume-mount-options.md) |

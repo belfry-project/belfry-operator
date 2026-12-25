@@ -71,8 +71,8 @@ data:
     CLUSTER_HOST_ID = socket.gethostname()
     SYSTEM_UUID = os.environ.get('MY_POD_UID', '00000000-0000-0000-0000-000000000000')
 
-    CSRF_COOKIE_SECURE = {{ csrf_cookie_secure | bool }}
-    SESSION_COOKIE_SECURE = {{ session_cookie_secure | bool }}
+    CSRF_COOKIE_SECURE = {{ _csrf_cookie_secure | default(csrf_cookie_secure) | bool }}
+    SESSION_COOKIE_SECURE = {{ _session_cookie_secure | default(session_cookie_secure) | bool }}
 
     SERVER_EMAIL = 'root@localhost'
     DEFAULT_FROM_EMAIL = 'webmaster@localhost'

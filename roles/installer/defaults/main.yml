@@ -358,9 +358,17 @@ ee_resource_requirements:
 
 # TODO: validate default resource requirements
 
-# Customize CSRF options
-csrf_cookie_secure: False
-session_cookie_secure: False
+# Customize CSRF options. `auto` sets the Secure flag when the resource shows that the
+# instance is reached over https (a route, an ingress with TLS for every host, a load
+# balancer service with protocol https); with TLS that ends before the ingress it stays
+# off. A true or false always wins.
+csrf_cookie_secure: 'auto'
+session_cookie_secure: 'auto'
+
+# Mount the token of the service account into the web pod. The web process does not call the
+# Kubernetes API, but the test of a credential (HashiCorp Vault with Kubernetes authentication) reads
+# the token as the identity of the pod, so the default stays true. See docs/user-guide/advanced-configuration/service-account.md.
+web_automount_service_account_token: true
 
 # Assign a preexisting priority class to the control plane pods
 control_plane_priority_class: ''

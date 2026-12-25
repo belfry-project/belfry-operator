@@ -132,3 +132,14 @@
     status:
       upgradedPostgresVersion: "{{ upgraded_postgres_version | string }}"
   when: upgraded_postgres_version is defined
+
+# What the operator made of session_cookie_secure and csrf_cookie_secure (`auto` or a value of the resource), and why
+- name: Update cookie secure status
+  operator_sdk.util.k8s_status:
+    api_version: '{{ api_version }}'
+    kind: "{{ kind }}"
+    name: "{{ ansible_operator_meta.name }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+    status:
+      sessionCookieSecure: "{{ _session_cookie_secure_status }}"
+      csrfCookieSecure: "{{ _csrf_cookie_secure_status }}"

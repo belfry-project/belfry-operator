@@ -1930,11 +1930,17 @@ spec:
                 description: AccessMode for the /var/lib/projects PersistentVolumeClaim
                 default: ReadWriteMany
                 type: string
+              web_automount_service_account_token:
+                description: Mount the token of the service account into the web pod. Set to false when no credential test needs the identity of the pod (Vault Kubernetes authentication)
+                default: true
+                type: boolean
               csrf_cookie_secure:
-                description: Set csrf cookie secure mode for web
+                description: Set csrf cookie secure mode for web (auto, true or false)
+                default: auto
                 type: string
               session_cookie_secure:
-                description: Set session cookie secure mode for web
+                description: Set session cookie secure mode for web (auto, true or false)
+                default: auto
                 type: string
               postgres_security_context_settings:
                 description: Key/values that will be set under the pod-level securityContext field
