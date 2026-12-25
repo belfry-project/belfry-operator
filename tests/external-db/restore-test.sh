@@ -27,21 +27,9 @@ spec:
 YAML
 wait_for_failure awxmeshingress orphan-mesh "does not exist"
 [[ "$(kubectl -n awx get awxmeshingress orphan-mesh -o jsonpath='{.metadata.finalizers}')" == *awx-mesh-ingress-finalizer* ]] || fail "the mesh ingress has no finalizer"
-# The run that failed is over: the delete must start the finalizer run
-wait_mesh_idle() {
-  local idle=0 deadline=$((SECONDS + 300))
-  while [ "$idle" -lt 5 ]; do
-    [ $SECONDS -lt $deadline ] || fail "the operator is still working on $1"
-    if [ "$(kubectl -n awx get awxmeshingress "$1" -o jsonpath='{.status.conditions[?(@.type=="Running")].reason}' 2> /dev/null)" = Running ]; then
-      idle=0
-    else
-      idle=$((idle + 1))
-    fi
-    sleep 2
-  done
-}
-wait_mesh_idle orphan-mesh
-kubectl -n awx delete awxmeshingress orphan-mesh --wait --timeout=3m || fail "the mesh ingress of a deleted instance cannot be deleted"
+# The operator tries a resource that failed again and again, so do not wait until
+# it is idle: the deletion starts the finalizer when the current run is over
+kubectl -n awx delete awxmeshingress orphan-mesh --wait --timeout=5m || fail "the mesh ingress of a deleted instance cannot be deleted"
 kubectl -n awx get awxmeshingress orphan-mesh > /dev/null 2>&1 && fail "the mesh ingress is still there"
 # The log says that the deprovisioning was skipped
 logs="$(kubectl -n awx logs deployment/awx-operator-controller-manager -c awx-manager --tail=-1 2> /dev/null || true)"
