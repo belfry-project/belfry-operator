@@ -117,6 +117,10 @@ jobs:
       - name: Install ansible-core
         run: pip install ansible-core pyyaml
 
+      # the test of the nginx configuration starts nginx on a free port
+      - name: Install nginx
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nginx-light
+
       - name: Run the tests
         run: python -m unittest discover -s tests/security -v
   no-log:
