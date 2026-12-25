@@ -89,7 +89,9 @@ wait_for_restore() {
       echo "awxrestore/$1 is complete"
       return 0
     fi
-    objects="$(kubectl -n awx get deployments,jobs,pods -o name 2> /dev/null | grep -E "/$2-(web|task|migration)" || true)"
+    # Objects that are being deleted belong to an earlier instance of that name
+    objects="$(kubectl -n awx get deployments,jobs,pods -o json 2> /dev/null | jq -r --arg i "$2" \
+      '.items[] | select(.metadata.deletionTimestamp == null) | "\(.kind)/\(.metadata.name)" | select(test("/" + $i + "-(web|task|migration)"))' || true)"
     if [ -n "$objects" ]; then
       rows="$(psql_db "$3" "SELECT count(*) FROM main_organization WHERE name = '$4'" 2> /dev/null || echo 0)"
       [ "$rows" = 1 ] || fail "$objects exist for $2 before the data is in $3"
