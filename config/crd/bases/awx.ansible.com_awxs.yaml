@@ -1931,7 +1931,9 @@ spec:
                 default: ReadWriteMany
                 type: string
               web_automount_service_account_token:
-                description: Mount the token of the service account into the web pod. Set to false when no credential test needs the identity of the pod (Vault Kubernetes authentication)
+                description: >-
+                  Mount the token of the service account into the web pod. Set to false when no credential test
+                  needs the identity of the pod (Vault Kubernetes authentication)
                 default: true
                 type: boolean
               csrf_cookie_secure:

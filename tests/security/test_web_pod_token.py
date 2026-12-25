@@ -11,7 +11,9 @@ EMPTY = {'resources': [{'data': {}}]}
 VARS = {
     'bundle_cacert': EMPTY, 'route_tls': EMPTY, 'ldap_cacert': EMPTY, 'secret_key': EMPTY, 'receptor_ca': EMPTY,
     'receptor_work_signing': EMPTY, 'awx_postgres_sslmode': 'prefer', 'awx_postgres_target_session_attrs': '',
-    'broadcast_websocket_secret_value': 'x', 'secret_key_secret_name': 'awx-secret-key',
+    'broadcast_websocket_secret_value': 'x', 'secret_key_secret_name': 'awx-secret-key', '_image': 'registry.example/belfry:1.0',
+    # a template that renders nothing is None in newer ansible-core and breaks the indent filter of the pod template
+    'extra_settings_files': {'configmaps': [{'name': 'extra', 'key': 'extra.py'}], 'secrets': [{'name': 'extra', 'key': 'extra2.py'}]},
 }
 
 
