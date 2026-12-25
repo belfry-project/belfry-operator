@@ -125,7 +125,7 @@
       {{ restore_status_check.resources | default([])
          | selectattr('spec.deployment_name', 'equalto', ansible_operator_meta.name)
          | rejectattr('status.restoreComplete', 'defined') | list }}
-  until: _pending_restores | length == 0 or _run_resource_gone | bool
+  until: _pending_restores | length == 0 or (restore_status_check is succeeded and _run_resource_gone | bool)
   delay: 10
   retries: 8640
   ignore_errors: yes
