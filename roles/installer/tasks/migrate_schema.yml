@@ -85,9 +85,9 @@
       # with it, so the wait could not succeed. The task below stops the run, or
       # (the resource still exists) the confirmation after it fails the run.
       until: >-
-        _run_resource_gone | bool
-        or ((migrate_watch_result.resources | default([]) | length) > 0
-            and (migrate_watch_result.resources[0].status.succeeded | default(0) | int) == 1)
+        ((migrate_watch_result.resources | default([]) | length) > 0
+         and (migrate_watch_result.resources[0].status.succeeded | default(0) | int) == 1)
+        or (migrate_watch_result is succeeded and _run_resource_gone | bool)
       retries: 180
       delay: 5
       ignore_errors: true

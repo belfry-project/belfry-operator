@@ -166,10 +166,10 @@
       - status.phase=Running
   register: postgres_pod
   until: >-
-    _run_resource_gone | bool
-    or (postgres_pod['resources'] | length > 0
-        and postgres_pod['resources'][0]['status']['phase'] == 'Running'
-        and postgres_pod['resources'][0]['status']['containerStatuses'][0]['ready'] == true)
+    (postgres_pod['resources'] | default([]) | length > 0
+     and postgres_pod['resources'][0]['status']['phase'] == 'Running'
+     and postgres_pod['resources'][0]['status']['containerStatuses'][0]['ready'] == true)
+    or (postgres_pod is succeeded and _run_resource_gone | bool)
   delay: 5
   retries: 60
   when: managed_database

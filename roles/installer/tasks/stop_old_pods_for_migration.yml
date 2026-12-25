@@ -89,10 +89,10 @@
         name: "{{ _migration_check_job_name }}"
       register: _migration_check
       until: >-
-        _run_resource_gone | bool
-        or ((_migration_check.resources | default([]) | length) > 0
-            and ((_migration_check.resources[0].status.succeeded | default(0) | int) == 1
-                 or (_migration_check.resources[0].status.failed | default(0) | int) > 0))
+        ((_migration_check.resources | default([]) | length) > 0
+         and ((_migration_check.resources[0].status.succeeded | default(0) | int) == 1
+              or (_migration_check.resources[0].status.failed | default(0) | int) > 0))
+        or (_migration_check is succeeded and _run_resource_gone | bool)
       retries: 120
       delay: 5
       ignore_errors: true
@@ -176,9 +176,9 @@
               - "app.kubernetes.io/name={{ item.metadata.name }}"
           register: _old_pods
           until: >-
-            _run_resource_gone | bool
-            or (_old_pods is succeeded
-                and _old_pods.resources | rejectattr('status.phase', 'in', ['Succeeded', 'Failed']) | list | length == 0)
+            (_old_pods is succeeded
+             and _old_pods.resources | rejectattr('status.phase', 'in', ['Succeeded', 'Failed']) | list | length == 0)
+            or (_old_pods is succeeded and _run_resource_gone | bool)
           delay: 5
           retries: "{{ (((termination_grace_period_seconds | default(30) | int) + 300) / 5) | int }}"
           loop: "{{ _old_image_deployments }}"

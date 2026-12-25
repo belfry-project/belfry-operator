@@ -312,13 +312,19 @@ spec:
   hard:
     pods: "0"
 YAML
-kubectl -n awx patch awx src --type merge -p '{"spec": {"image_version": "wait-for-migration-test"}}'
+# The resource needs image and image_version together
+kubectl -n awx patch awx src --type merge -p "{\"spec\": {\"image\": \"${image%:*}\", \"image_version\": \"wait-for-migration-test\"}}"
 deadline=$((SECONDS + 300))
-until kubectl -n awx get jobs -o name | grep -q '/src-migcheck-'; do
+# Capture the output before grep: grep -q ends the pipe early, and pipefail
+# would then report a failure for a match
+while true; do
+  jobs="$(kubectl -n awx get jobs -o name || true)"
+  [[ "$jobs" == *"/src-migcheck-"* ]] && break
   [ $SECONDS -lt $deadline ] || fail "the operator did not start the Job that checks for pending migrations"
   sleep 2
 done
-[ -z "$(kubectl -n awx get pods -o name | grep '/src-migcheck-' || true)" ] || fail "the Job of the check has a pod"
+pods="$(kubectl -n awx get pods -o name || true)"
+[[ "$pods" != *"/src-migcheck-"* ]] || fail "the Job of the check has a pod"
 old_uid="$(kubectl -n awx get awx src -o jsonpath='{.metadata.uid}')"
 kubectl -n awx delete awx src --wait --timeout=2m
 kubectl -n awx delete resourcequota no-new-pods
