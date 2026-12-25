@@ -141,9 +141,14 @@ awk -F'\t' '$4 < 2 || $5 < 2 || $6 > 0 {bad = 1} END {exit bad}' "$sampler_log" 
 [ "$(spec_replicas task)" = 2 ] || fail "task replicas changed"
 
 echo "== Image change with a pending migration that fails: the old pods stay stopped"
-# After the image change before, the operator runs once more; it would create
-# the Job of the old image again once the Jobs below are deleted
+# The operator starts a run when a Job that it owns is deleted. That run would
+# still see the old image, create its migration Job again and repeat it while the
+# database is read-only. So stop the operator while the test sets things up: it
+# finds the image change and the read-only database together when it starts.
 wait_operator_idle
+operator=deployment/awx-operator-controller-manager
+kubectl -n awx scale "$operator" --replicas=0
+kubectl -n awx wait --for=delete pod -l control-plane=controller-manager --timeout=3m
 # A migration that is pending and can run again: the last data migration of conf
 psql_db awx_mig "DELETE FROM django_migrations WHERE app = 'conf' AND name = '0016_remove_tacacs_plus_auth_conf'"
 # A migration Job that succeeded for an image stays and counts as "migrated" for
@@ -154,6 +159,8 @@ kubectl -n awx get jobs -o name | grep '/mig-migration-' | xargs -r kubectl -n a
 psql_db postgres "ALTER ROLE awx SET default_transaction_read_only = on"
 start_sampler
 kubectl -n awx patch awx mig --type merge -p "{\"spec\": {\"image_version\": \"$new_version\"}}"
+kubectl -n awx scale "$operator" --replicas=1
+kubectl -n awx rollout status "$operator" --timeout=5m
 deadline=$((SECONDS + 1200))
 until [ "$(failed_migrations "$repo:$new_version")" -ge 1 ]; do
   [ $SECONDS -lt $deadline ] || fail "the migration Job did not fail"
