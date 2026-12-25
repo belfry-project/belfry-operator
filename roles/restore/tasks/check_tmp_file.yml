@@ -1,0 +1,12 @@
+---
+# The restore copies files of the backup into temporary files that tempfile made.
+# The names of those results are variables like any other, so a file name that comes
+# from elsewhere is refused before anything is written to it or removed.
+# Needs _tmp_file_path.
+- name: Refuse a temporary file that the restore did not make
+  when: >-
+    not ((_tmp_file_path | string | dirname) in ['/tmp', '/var/tmp', lookup('env', 'TMPDIR') | default('/tmp', true)]
+         and (_tmp_file_path | string | basename) is match('^ansible\.[A-Za-z0-9_.-]+\Z'))
+  fail:
+    msg: >-
+      The temporary file {{ _tmp_file_path | string }} is not a file that the restore made, so the restore was stopped.
