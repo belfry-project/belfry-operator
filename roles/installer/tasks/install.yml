@@ -144,6 +144,9 @@
     | selectattr('spec.deployment_name', 'equalto', ansible_operator_meta.name)
     | rejectattr('status.restoreComplete', 'defined') | list | length > 0
 
+- name: Decide the Secure flag of the session and CSRF cookies
+  include_tasks: cookie_secure.yml
+
 - name: Include resources configuration tasks
   include_tasks: resources_configuration.yml
 
