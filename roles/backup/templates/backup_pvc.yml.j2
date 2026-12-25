@@ -10,7 +10,7 @@ metadata:
 spec:
   accessModes:
     - ReadWriteOnce
-{% if backup_storage_class is defined %}
+{% if backup_storage_class | default('', true) | string | length %}
   storageClassName: {{ backup_storage_class | string | to_json }}
 {% endif %}
   resources:

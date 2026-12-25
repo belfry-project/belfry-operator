@@ -75,6 +75,7 @@ nav:
       - user-guide/database-configuration.md
       - user-guide/external-login.md
       - user-guide/metrics.md
+      - user-guide/security-notes.md
       - user-guide/spec-reference.md
   - Advanced Configuration:
       - user-guide/advanced-configuration/deploying-a-specific-version-of-awx.md
