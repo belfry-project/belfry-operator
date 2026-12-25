@@ -3,6 +3,9 @@
   import_role:
     name: common
 
+- name: Check the host name and the IP address
+  include_tasks: validate.yml
+
 - name: Debug is_openshift
   debug:
     msg: "is_openshift={{ is_openshift }}"
@@ -86,6 +89,10 @@
     external_hostname: "{{ ingress.result.status.ingress[0].host }}"
   when: ingress_type | lower == 'route'
 
+- name: Check the host name again, now that it can come from the Route
+  include_tasks: validate.yml
+  when: ingress_type | lower == 'route'
+
 - name: Create other resources
   k8s:
     apply: yes
@@ -130,7 +137,7 @@
     container: "{{ deployment_name }}-task"
     command: |
       awx-manage provision_instance
-        --hostname {{ ansible_operator_meta.name }}
+        --hostname {{ ansible_operator_meta.name | quote }}
         --node_type hop
 
 - name: Add internal receptor address
@@ -140,8 +147,8 @@
     container: "{{ deployment_name }}-task"
     command: |
       awx-manage add_receptor_address
-        --instance {{ ansible_operator_meta.name }}
-        --address {{ ansible_operator_meta.name }}
+        --instance {{ ansible_operator_meta.name | quote }}
+        --address {{ ansible_operator_meta.name | quote }}
         --port 27199 --protocol ws
         --peers_from_control_nodes --is_internal --canonical
 
@@ -152,6 +159,6 @@
     container: "{{ deployment_name }}-task"
     command: |
       awx-manage add_receptor_address
-        --instance {{ ansible_operator_meta.name }}
-        --address {{ external_hostname }}
+        --instance {{ ansible_operator_meta.name | quote }}
+        --address {{ external_hostname | quote }}
         --port 443 --protocol ws
