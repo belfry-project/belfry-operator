@@ -11,6 +11,42 @@ cd "$(dirname "$0")"
 upgrade=../upgrade
 image="$1"
 
+echo "== An AWXMeshIngress can be deleted when its AWX instance does not exist"
+# The finalizer deprovisions the mesh ingress in the task pod of the instance.
+# When the instance was deleted before there is no such pod, and the deletion
+# used to wait for it for ever. The creation run fails (the instance does not
+# exist) after the operator has set the finalizer.
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1alpha1
+kind: AWXMeshIngress
+metadata:
+  name: orphan-mesh
+  namespace: awx
+spec:
+  deployment_name: no-such-awx
+YAML
+wait_for_failure awxmeshingress orphan-mesh "does not exist"
+[[ "$(kubectl -n awx get awxmeshingress orphan-mesh -o jsonpath='{.metadata.finalizers}')" == *awx-mesh-ingress-finalizer* ]] || fail "the mesh ingress has no finalizer"
+# The run that failed is over: the delete must start the finalizer run
+wait_mesh_idle() {
+  local idle=0 deadline=$((SECONDS + 300))
+  while [ "$idle" -lt 5 ]; do
+    [ $SECONDS -lt $deadline ] || fail "the operator is still working on $1"
+    if [ "$(kubectl -n awx get awxmeshingress "$1" -o jsonpath='{.status.conditions[?(@.type=="Running")].reason}' 2> /dev/null)" = Running ]; then
+      idle=0
+    else
+      idle=$((idle + 1))
+    fi
+    sleep 2
+  done
+}
+wait_mesh_idle orphan-mesh
+kubectl -n awx delete awxmeshingress orphan-mesh --wait --timeout=3m || fail "the mesh ingress of a deleted instance cannot be deleted"
+kubectl -n awx get awxmeshingress orphan-mesh > /dev/null 2>&1 && fail "the mesh ingress is still there"
+# The log says that the deprovisioning was skipped
+logs="$(kubectl -n awx logs deployment/awx-operator-controller-manager -c awx-manager --tail=-1 2> /dev/null || true)"
+[[ "$logs" == *"Skipping the deprovisioning"* ]] || fail "the operator log does not say that the deprovisioning was skipped"
+
 echo "== Databases and the first instance, with data and a backup"
 create_database awx_src
 create_database awx_dst
@@ -358,5 +394,112 @@ until [ "$(kubectl -n awx get awxrestore at-once-migration -o jsonpath='{.status
 done
 [ "$(psql_db awx_again2 "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data is not in the new database"
 $upgrade/wait-for-awx.sh "$image" src
+
+echo "== A restore into an external database, in a namespace with only an instance with a managed database"
+# The management pod of a restore for a new name has no AWX resource and so no
+# NetworkPolicy of its own. The policies of an instance with a managed database
+# only allow its own PostgreSQL, and DNS. The policies of the earlier
+# instances are gone with them.
+wait_operator_idle src
+$upgrade/delete-instance.sh src
+wait_instance_gone src
+kubectl -n awx apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWX
+metadata:
+  name: mgd
+  namespace: awx
+spec:
+  service_type: ClusterIP
+YAML
+$upgrade/wait-for-awx.sh "$image" mgd
+$upgrade/wait-for-status.sh awx mgd adminPasswordSecret
+wait_operator_idle mgd
+# What makes the case: no policy of a management pod allows the database port
+# without a destination
+open_db_rules="$(kubectl -n awx get networkpolicy -o json | jq '[.items[]
+  | select(.spec.podSelector.matchLabels["app.kubernetes.io/component"] == "db-management")
+  | .spec.egress[]? | select(.to == null) | .ports[]? | select(.port == 5432)] | length')"
+[ "$open_db_rules" = 0 ] || fail "a policy allows the database port for the management pods already ($open_db_rules rules)"
+create_database awx_np
+db_secret np-db awx_np
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: np-restore
+  namespace: awx
+spec:
+  deployment_name: np
+  backup_name: src-backup
+  spec_overrides:
+    postgres_configuration_secret: np-db
+YAML
+# The policy of the pod exists while the restore works. It selects that pod
+# only and allows DNS and the port of the Secret, and nothing else.
+policy=np-restore-restore-db-access
+deadline=$((SECONDS + 300))
+until kubectl -n awx get networkpolicy "$policy" > /dev/null 2>&1; do
+  [ $SECONDS -lt $deadline ] || fail "the restore made no NetworkPolicy for its management pod"
+  sleep 1
+done
+spec="$(kubectl -n awx get networkpolicy "$policy" -o json | jq -c '.spec')"
+[ "$(jq -r '.policyTypes | join(",")' <<< "$spec")" = Egress ] || fail "the policy is not an egress policy: $spec"
+[ "$(jq -r '.podSelector.matchLabels["awx.ansible.com/db-management-id"]' <<< "$spec")" != null ] || fail "the policy does not select one pod: $spec"
+[ "$(jq -r '[.egress[].ports[].port] | sort | map(tostring) | join(",")' <<< "$spec")" = 53,53,5353,5353,5432 ] || fail "the policy allows other ports than DNS and 5432: $spec"
+[ "$(jq -r '[.egress[] | select(.to != null)] | length' <<< "$spec")" = 0 ] || fail "the policy of an external database has destinations: $spec"
+wait_for_restore np-restore np awx_np safety-org
+[ "$(psql_db awx_np "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data is not in the database"
+deadline=$((SECONDS + 60))
+while kubectl -n awx get networkpolicy "$policy" > /dev/null 2>&1; do
+  [ $SECONDS -lt $deadline ] || fail "the policy of the management pod is still there after the restore"
+  sleep 2
+done
+
+echo "== The policy of the management pod is removed after a restore that failed"
+# A database host that does not exist: the restore fails after it made the policy
+kubectl -n awx apply -f - <<'YAML'
+apiVersion: v1
+kind: Secret
+metadata:
+  name: np-bad-db
+  namespace: awx
+stringData:
+  host: no-such-db-host
+  port: "5432"
+  database: awx_np_bad
+  username: awx
+  password: external-pg-test-password
+  sslmode: prefer
+  type: unmanaged
+YAML
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: np-fail
+  namespace: awx
+spec:
+  deployment_name: npfail
+  backup_name: src-backup
+  spec_overrides:
+    postgres_configuration_secret: np-bad-db
+YAML
+wait_for_failure awxrestore np-fail "cannot check whether"
+# A failed restore is tried again after a pause; the policy is there only while
+# a run works, so look for a moment when it is not
+policy=np-fail-restore-db-access
+deadline=$((SECONDS + 180))
+while kubectl -n awx get networkpolicy "$policy" > /dev/null 2>&1; do
+  [ $SECONDS -lt $deadline ] || fail "the policy of the management pod is still there after the restore failed"
+  sleep 1
+done
+# The policy belongs to the AWXRestore: it goes with it, also when a run is going on
+kubectl -n awx delete awxrestore np-fail --wait
+deadline=$((SECONDS + 120))
+while kubectl -n awx get networkpolicy "$policy" > /dev/null 2>&1; do
+  [ $SECONDS -lt $deadline ] || fail "the policy is still there after the restore was deleted"
+  sleep 2
+done
 
 echo "all checks passed"

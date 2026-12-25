@@ -79,7 +79,7 @@ All AWX database connections (web, task, callback receiver, heartbeat and the li
 
 The connection attempt itself times out after 10 seconds (`connect_timeout`). `tcp_user_timeout` only concerns data the database has not acknowledged, so a long-running query is not interrupted. The options apply to TCP connections only and do not affect `sslmode` or `target_session_attrs`. To change anything else, set `DATABASES` in `extra_settings`, which is applied after these settings.
 
-The operator creates a NetworkPolicy for the pods of the instance. It allows all egress from the web and task pods, and egress on the database port (and DNS) for the backup, restore and migration pods, so an external database needs no extra policy in the namespace of the instance. If your cluster has other policies, make sure the pods can reach the database host and port.
+The operator creates a NetworkPolicy for the pods of the instance. It allows all egress from the web and task pods, and egress on the database port (and DNS) for the backup, restore and migration pods, so an external database needs no extra policy in the namespace of the instance. The management pod of an AWXBackup or AWXRestore also gets a NetworkPolicy of its own (`<name>-backup-db-access` or `<name>-restore-db-access`) while it works: it selects only that pod and allows DNS and the port of the database in the database Secret (a restore into an external database needs it when the namespace has no instance with an external database). The operator removes it when the run ends, also when it fails. If your cluster has other policies, make sure the pods can reach the database host and port.
 
 See [Planning a production install](../installation/production-planning.md) for what else to plan for the database.
 

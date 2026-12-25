@@ -1,0 +1,24 @@
+---
+# The mesh ingress is deprovisioned in AWX by a command in the task pod of its
+# AWX instance. When that instance was deleted before (the AWXMeshIngress is
+# deleted with it), there is no task pod and nothing to deprovision: the
+# finalizer would wait for it for ever. Only "not found" counts as gone; k8s_info
+# fails on any other answer of the API, and the finalizer is then retried.
+- name: Look up the AWX instance of this mesh ingress
+  k8s_info:
+    api_version: awx.ansible.com/v1beta1
+    kind: AWX
+    name: "{{ deployment_name }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+  register: awx_instance
+
+- name: Say that the AWX instance is gone
+  debug:
+    msg: >-
+      The AWX instance {{ deployment_name }} no longer exists, so there is nothing to deprovision
+      for the mesh ingress {{ ansible_operator_meta.name }} in AWX. Skipping the deprovisioning.
+  when: awx_instance.resources | length == 0
+
+- name: Run finalizer tasks
+  include_tasks: finalizer.yml
+  when: awx_instance.resources | length > 0

@@ -1,0 +1,47 @@
+# Egress of the management pod of one AWXBackup or AWXRestore: DNS and the port
+# of its database. See tasks/management_networkpolicy.yml.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: '{{ _management_np_name }}'
+  namespace: '{{ management_np_namespace }}'
+  labels:
+    {{ lookup("template", "../common/templates/labels/common.yaml.j2") | indent(4) | trim }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/managed-by: '{{ deployment_type }}-operator'
+      app.kubernetes.io/component: db-management
+      awx.ansible.com/db-management-id: '{{ (ansible_operator_meta.name ~ "/" ~ management_np_kind) | hash("sha1") }}'
+  policyTypes:
+    - Egress
+  egress:
+    # DNS (port 53, and 5353 for OpenShift DNS), as the other policies of the
+    # operator allow it
+    - ports:
+        - protocol: TCP
+          port: 53
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 5353
+        - protocol: UDP
+          port: 5353
+{% if management_np_managed | default(false) | bool %}
+    # The managed PostgreSQL of the instance
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: database
+              app.kubernetes.io/instance: '{{ management_np_pg_instance }}'
+      ports:
+        - protocol: TCP
+          port: {{ _management_np_port }}
+{% else %}
+    # An external database: its host is configured by the user, so only the
+    # port from the Secret limits the destination
+    - ports:
+        - protocol: TCP
+          port: {{ _management_np_port }}
+{% endif %}

@@ -8,5 +8,5 @@
   when: not finalizer_run
 
 - name: Run finalizer tasks
-  include_tasks: finalizer.yml
+  include_tasks: finalizer_check_instance.yml
   when: finalizer_run

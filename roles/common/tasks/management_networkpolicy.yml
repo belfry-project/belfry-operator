@@ -1,0 +1,69 @@
+---
+# The NetworkPolicy of the management pod (<name>-db-management) of one
+# AWXBackup or AWXRestore. The policies of the AWX instances do not cover this
+# pod when the namespace has no instance with an external database: the
+# default-deny policy selects all pods of the operator, and the policy that
+# allows the database port of an external database comes from an instance that
+# uses one. A restore into an external database then fails with "connection
+# refused", and so would a restore to a port that no instance uses.
+#
+# The policy selects this pod only (the label awx.ansible.com/db-management-id
+# of the pod template) and allows egress to DNS and to the port of the database
+# in the Secret, nothing else. NetworkPolicies add up, so it widens nothing for
+# other pods. It is owned by the AWXBackup or AWXRestore, so it goes with it,
+# and the caller removes it at the end of every run, also after a failure.
+#
+# Variables, all set by the caller (the role defaults of this role must not be
+# relied on: kind and api_version of the calling role differ):
+#   management_np_state      present (default) or absent
+#   management_np_kind       backup or restore
+#   management_np_namespace  namespace of the management pod
+#   management_np_port       port of the database (present only)
+#   management_np_managed    true: the database is the managed PostgreSQL of
+#                            management_np_pg_instance, in this namespace
+#   management_np_pg_instance  value of the label app.kubernetes.io/instance of
+#                            the managed PostgreSQL pod (managed only)
+#   management_np_host       host of the database, to wait for the policy (present only)
+
+- name: Set the name of the NetworkPolicy of the management pod
+  set_fact:
+    _management_np_name: "{{ ansible_operator_meta.name }}-{{ management_np_kind }}-db-access"
+
+- name: Apply the NetworkPolicy of the management pod
+  when: management_np_state | default('present') == 'present'
+  block:
+    - name: Set the port of the database
+      set_fact:
+        _management_np_port: "{{ management_np_port | default('5432', true) | int }}"
+
+    - name: Apply the NetworkPolicy
+      kubernetes.core.k8s:
+        state: present
+        apply: true
+        definition: "{{ lookup('template', 'management-pod.networkpolicy.yaml.j2') }}"
+
+    # A policy takes a moment to be enforced: the first connection of the pod
+    # would be refused. pg_isready ends with 2 when there is no answer; the
+    # steps that use the database report a database that stays unreachable.
+    - name: Wait until the pod can reach the database
+      kubernetes.core.k8s_exec:
+        namespace: "{{ management_np_namespace }}"
+        pod: "{{ ansible_operator_meta.name }}-db-management"
+        container: "{{ ansible_operator_meta.name }}-db-management"
+        command: pg_isready -t 3 -h {{ management_np_host | string | quote }} -p {{ _management_np_port | string | quote }}
+      register: _management_np_ready
+      until: _management_np_ready.rc | default(2) != 2
+      retries: 10
+      delay: 3
+      changed_when: false
+      failed_when: false
+      no_log: "{{ no_log | default(true) }}"
+
+- name: Remove the NetworkPolicy of the management pod
+  when: management_np_state | default('present') == 'absent'
+  kubernetes.core.k8s:
+    state: absent
+    api_version: networking.k8s.io/v1
+    kind: NetworkPolicy
+    name: "{{ _management_np_name }}"
+    namespace: "{{ management_np_namespace }}"

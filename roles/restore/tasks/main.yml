@@ -61,6 +61,21 @@
     block:
       - include_tasks: set_database_config.yml
 
+      - name: Allow the management pod to reach the database
+        include_role:
+          name: common
+          tasks_from: management_networkpolicy.yml
+        vars:
+          management_np_state: present
+          management_np_kind: restore
+          management_np_namespace: "{{ backup_pvc_namespace }}"
+          management_np_host: "{{ awx_postgres_host }}"
+          management_np_port: "{{ awx_postgres_port }}"
+          management_np_managed: "{{ awx_postgres_type == 'managed' }}"
+          management_np_pg_instance: "postgres-{{ supported_pg_version }}-{{ deployment_name }}"
+        when: not postgres_skip_data | bool or awx_postgres_type == 'managed'
+        no_log: "{{ no_log }}"
+
       - include_tasks: check_postgres_backup.yml
         when: awx_postgres_type == 'unmanaged'
 
@@ -72,6 +87,18 @@
       tower_restore_complete: True
 
   - include_tasks: cleanup.yml
+
+  # The NetworkPolicy of the management pod lives as long as one run, also
+  # when it fails
+  always:
+  - name: Remove the NetworkPolicy of the management pod
+    include_role:
+      name: common
+      tasks_from: management_networkpolicy.yml
+    vars:
+      management_np_state: absent
+      management_np_kind: restore
+      management_np_namespace: "{{ backup_pvc_namespace }}"
 
   when:
   - this_restore['resources'][0]['status']['restoreComplete'] is not defined
