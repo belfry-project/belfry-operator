@@ -122,6 +122,8 @@ def run(tasks_file, extra_vars=None, k8s_db=None, pg_version=None, files=None, d
         'ANSIBLE_LOCAL_TEMP': os.path.join(sandbox, 'ansible-tmp'),
         'ANSIBLE_REMOTE_TEMP': os.path.join(sandbox, 'ansible-tmp'),
         'ANSIBLE_ROLES_PATH': os.path.join(sandbox, 'roles'),
+        # ansible-core 2.18 (the version of the operator image) does not find the filters of a role that is included in a task
+        'ANSIBLE_FILTER_PLUGINS': os.path.join(sandbox, 'roles', 'installer', 'filter_plugins'),
         # the operator image runs the roles without the strict conditionals of ansible-core 2.19
         'ANSIBLE_ALLOW_BROKEN_CONDITIONALS': '1',
         'ANSIBLE_NOCOLOR': '1',
