@@ -1,0 +1,20 @@
+---
+# external_hostname and external_ipaddress are used in the certificate of the
+# mesh ingress, in the Ingress or Route, and in a command for the task pod. They
+# are refused here when they are not a host name or an IP address.
+- name: Refuse an external_hostname that is not a host name
+  when: >-
+    external_hostname is defined
+    and (not (external_hostname | string is match('^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?\Z')))
+  fail:
+    msg: >-
+      external_hostname must be a host name (letters, digits, dots, hyphens and underscores, for example mesh.example.com).
+      The value given is not valid, so the mesh ingress was not created.
+
+- name: Refuse an external_ipaddress that is not an IP address
+  when: >-
+    external_ipaddress is defined
+    and (not (external_ipaddress | string is match('^[0-9A-Fa-f:.]{2,45}\Z')))
+  fail:
+    msg: >-
+      external_ipaddress must be an IPv4 or IPv6 address. The value given is not valid, so the mesh ingress was not created.

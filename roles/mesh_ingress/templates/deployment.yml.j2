@@ -20,28 +20,26 @@ spec:
         - name: {{ secret }}
 {% endfor %}
 {% endif %}
-      containers:
-      - args:
+      # The certificate is made and signed in an init container: the private key
+      # of the mesh CA is only mounted there, not in the container that keeps
+      # running and faces the network. The names go in as environment
+      # variables, never as text of the script.
+      initContainers:
+      - name: {{ ansible_operator_meta.name }}-init-receptor
+        args:
         - /bin/sh
         - -c
         - |
-          internal_hostname={{ ansible_operator_meta.name }}
-{% if external_hostname is defined %}
-          external_hostname={{ external_hostname }}
-{% endif %}
-{% if external_ipaddress is defined %}
-          external_ipaddress={{ external_ipaddress }}
-{% endif %}
           receptor --cert-makereq \
             bits=2048 \
-            commonname=$internal_hostname \
-            dnsname=$internal_hostname \
-            nodeid=$internal_hostname \
+            commonname="$INTERNAL_HOSTNAME" \
+            dnsname="$INTERNAL_HOSTNAME" \
+            nodeid="$INTERNAL_HOSTNAME" \
 {% if external_hostname is defined %}
-            dnsname=$external_hostname \
+            dnsname="$EXTERNAL_HOSTNAME" \
 {% endif %}
 {% if external_ipaddress is defined %}
-            ipaddress=$external_ipaddress \
+            ipaddress="$EXTERNAL_IPADDRESS" \
 {% endif %}
             outreq=/etc/receptor/tls/receptor.req \
             outkey=/etc/receptor/tls/receptor.key
@@ -52,7 +50,35 @@ spec:
             outcert=/etc/receptor/tls/receptor.crt \
             notafter=$(date --iso-8601=seconds --utc --date "10 years") \
             verify=yes
-          exec receptor --config /etc/receptor/receptor.conf
+        env:
+        - name: INTERNAL_HOSTNAME
+          value: {{ ansible_operator_meta.name | to_json }}
+{% if external_hostname is defined %}
+        - name: EXTERNAL_HOSTNAME
+          value: {{ external_hostname | to_json }}
+{% endif %}
+{% if external_ipaddress is defined %}
+        - name: EXTERNAL_IPADDRESS
+          value: {{ external_ipaddress | to_json }}
+{% endif %}
+        image: '{{ _control_plane_ee_image }}'
+        imagePullPolicy: '{{ _image_pull_policy }}'
+        volumeMounts:
+        - mountPath: /etc/receptor/tls/ca/mesh-CA.crt
+          name: {{ ansible_operator_meta.name }}-receptor-ca
+          readOnly: true
+          subPath: tls.crt
+        - mountPath: /etc/receptor/tls/ca/mesh-CA.key
+          name: {{ ansible_operator_meta.name }}-receptor-ca
+          readOnly: true
+          subPath: tls.key
+        - mountPath: /etc/receptor/tls/
+          name: {{ ansible_operator_meta.name }}-receptor-tls
+      containers:
+      - args:
+        - /bin/sh
+        - -c
+        - exec receptor --config /etc/receptor/receptor.conf
         image: '{{ _control_plane_ee_image }}'
         imagePullPolicy: '{{ _image_pull_policy }}'
         name: {{ ansible_operator_meta.name }}-mesh-ingress
@@ -64,10 +90,6 @@ spec:
           name: {{ ansible_operator_meta.name }}-receptor-ca
           readOnly: true
           subPath: tls.crt
-        - mountPath: /etc/receptor/tls/ca/mesh-CA.key
-          name: {{ ansible_operator_meta.name }}-receptor-ca
-          readOnly: true
-          subPath: tls.key
         - mountPath: /etc/receptor/tls/
           name: {{ ansible_operator_meta.name }}-receptor-tls
       restartPolicy: Always
