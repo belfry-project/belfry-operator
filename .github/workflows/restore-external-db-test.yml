@@ -9,7 +9,10 @@ name: Restore with an external database
 # spec_overrides.postgres_configuration_secret; retry a restore that failed
 # halfway without confirmation; replace the original database when
 # confirm_overwrite_external_database is set; and restore an instance right
-# after it was deleted, also while the operator waits for a migration Job.
+# after it was deleted, also while the operator waits for a migration Job;
+# restore into an external database in a namespace with only an instance with a
+# managed database (the NetworkPolicy of the management pod); and delete an
+# AWXMeshIngress whose AWX instance does not exist.
 
 on:
   workflow_dispatch:
@@ -20,6 +23,8 @@ on:
       - 'roles/restore/**'
       - 'roles/backup/**'
       - 'roles/installer/**'
+      - 'roles/common/**'
+      - 'roles/mesh_ingress/**'
       - 'config/crd/**'
 
 permissions:

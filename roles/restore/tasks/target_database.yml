@@ -70,6 +70,22 @@
     - restore_target_unmanaged | bool
     - not postgres_skip_data | bool
   block:
+    # Before the pod first connects to the database. The policies of the
+    # instances in the namespace do not cover the pod of a restore that has no
+    # AWX resource yet, and not a port that no instance uses.
+    - name: Allow the management pod to reach the external database
+      include_role:
+        name: common
+        tasks_from: management_networkpolicy.yml
+      vars:
+        management_np_state: present
+        management_np_kind: restore
+        management_np_namespace: "{{ backup_pvc_namespace }}"
+        management_np_host: "{{ _restore_pg_data['host'] | b64decode }}"
+        management_np_port: "{{ _restore_pg_data['port'] | default('5432' | b64encode) | b64decode }}"
+        management_np_managed: false
+      no_log: "{{ no_log }}"
+
     - name: Set the connection of the external database
       set_fact:
         _target_user: "{{ _restore_pg_data['username'] | b64decode }}"
