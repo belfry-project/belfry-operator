@@ -99,9 +99,12 @@
     now: '{{ lookup("pipe", "date +%F-%H%M%S") }}'
   when: not finalizer_run | bool
 
+# The uid of the AWXBackup is part of the name: two backups that start in the same
+# second (of one instance, or with one backup volume) get their own directory.
+# The uid is unique over time, also for a backup that is made again with the same name.
 - name: Set backup directory name
   set_fact:
-    backup_dir: "/backups/tower-openshift-backup-{{ now }}"
+    backup_dir: "/backups/tower-openshift-backup-{{ now }}-{{ this_backup['resources'][0]['metadata']['uid'] }}"
   when: not finalizer_run | bool
 
 - name: Check the directory for the backup

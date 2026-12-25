@@ -86,6 +86,11 @@ class Result:
         with open(os.path.join(self.sandbox, 'facts.json')) as f:
             return json.load(f)
 
+    def db(self):
+        """The stand-in cluster after the run (the k8s_db of the case, changed by the stand-in patch module)."""
+        with open(os.path.join(self.sandbox, 'k8s.json')) as f:
+            return json.load(f)
+
     def exists(self, relpath):
         return os.path.exists(os.path.join(self.sandbox, relpath))
 

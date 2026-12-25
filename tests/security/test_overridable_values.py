@@ -48,7 +48,8 @@ class BackupDirectoryTests(unittest.TestCase):
     def test_a_directory_from_the_spec_is_not_used_by_a_backup(self):
         # backup_dir as a field of the resource beats the variable that init.yml sets
         r = run(BACKUP_INIT, {'backup_dir': '/backups/../etc', 'finalizer_run': False, 'backup_pvc': 'x', 'create_backup_pvc': False,
-                              'now': '2024-01-01'}, k8s_db={'PersistentVolumeClaim/x': {'metadata': {'name': 'x'}}})
+                              'now': '2024-01-01',
+                              'this_backup': {'resources': [{'metadata': {'uid': '0a1b2c3d-1111-4222-8333-444455556666'}}]}}, k8s_db={'PersistentVolumeClaim/x': {'metadata': {'name': 'x'}}})
         self.assertNotEqual(r.rc, 0, r.out)
         self.assertIn('must be a directory below /backups', r.out)
         self.assertNotIn('execs.log', os.listdir(r.sandbox))

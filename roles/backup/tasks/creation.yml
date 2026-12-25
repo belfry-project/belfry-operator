@@ -21,6 +21,37 @@
     namespace: "{{ ansible_operator_meta.namespace }}"
   register: this_backup
 
+# The finalizer of the operator is only there to remove the backup directory when
+# the AWXBackup is deleted (clean_backup_on_delete). Without that option it does
+# nothing, but it keeps a deleted AWXBackup (and its namespace) waiting for the
+# operator. The operator adds the finalizer at the start of every run; take it off
+# again when the option is not set. The patch checks the position first, so a
+# finalizer of somebody else is never touched. A failure is not fatal: the finalizer
+# then stays, as it did before.
+- name: Remove the finalizer when the backup directory is not removed on delete
+  when:
+    - not clean_backup_on_delete | bool
+    - backup_finalizer in (this_backup['resources'][0]['metadata']['finalizers'] | default([]))
+  block:
+    - name: Take the finalizer off the {{ kind }}
+      kubernetes.core.k8s_json_patch:
+        api_version: "{{ api_version }}"
+        kind: "{{ kind }}"
+        name: "{{ ansible_operator_meta.name }}"
+        namespace: "{{ ansible_operator_meta.namespace }}"
+        patch:
+          - op: test
+            path: "/metadata/finalizers/{{ this_backup['resources'][0]['metadata']['finalizers'].index(backup_finalizer) }}"
+            value: "{{ backup_finalizer }}"
+          - op: remove
+            path: "/metadata/finalizers/{{ this_backup['resources'][0]['metadata']['finalizers'].index(backup_finalizer) }}"
+  rescue:
+    - name: Say that the finalizer stays
+      debug:
+        msg: >-
+          The finalizer {{ backup_finalizer }} could not be removed. It is harmless while the operator runs; when the
+          operator is gone, remove it by hand to delete the {{ kind }} (see the user guide).
+
 - name: Build `additional_labels_items` labels from `additional_labels`
   set_fact:
     additional_labels_items: >-

@@ -34,7 +34,7 @@ A backup holds everything needed to run the instance: the database dump and the 
 
 - use a volume that only the operator and the people who manage backups can mount;
 - do not keep the backup in a namespace or on a storage class that others can read;
-- remove backups that are no longer needed (`clean_backup_on_delete: true` removes the directory of a backup when its AWXBackup is deleted).
+- remove backups that are no longer needed (`clean_backup_on_delete: true` removes the directory of a backup when its AWXBackup is deleted; the AWXBackup then waits for the operator when it is deleted, see the [backup role](https://github.com/belfry-project/belfry-operator/blob/main/roles/backup/README.md) for the way out when the operator is gone).
 
 ## Values that are checked
 
