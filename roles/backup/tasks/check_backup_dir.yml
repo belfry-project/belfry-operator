@@ -1,5 +1,5 @@
 ---
-# The directory of a backup is made by init.yml: /backups/tower-openshift-backup-<time>. A
+# The directory of a backup is made by init.yml: /backups/tower-openshift-backup-<time>-<uid of the AWXBackup>. A
 # backup_dir that comes from anywhere else is refused before anything is written to it.
 - name: Refuse a backup directory that is not below /backups
   when: >-

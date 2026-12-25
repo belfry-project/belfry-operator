@@ -188,6 +188,33 @@ jobs:
           tests/upgrade/wait-for-status.sh awxbackup awx-backup-pg18 backupDirectory
           kubectl -n awx get awxbackup awx-backup-pg18 -o jsonpath='{.status}{"\n"}'
 
+      - name: Check the directory and the finalizer of the backups
+        run: |
+          # A new backup has its own directory: the time and the uid of the AWXBackup
+          uid="$(kubectl -n awx get awxbackup awx-backup-pg18 -o jsonpath='{.metadata.uid}')"
+          dir="$(kubectl -n awx get awxbackup awx-backup-pg18 -o jsonpath='{.status.backupDirectory}')"
+          case "$dir" in
+            /backups/tower-openshift-backup-*-"$uid") echo "backup directory $dir" ;;
+            *) echo "Unexpected backup directory: $dir (uid $uid)" >&2; exit 1 ;;
+          esac
+          # The backup of awx-operator 2.19.1 keeps its name (the restore below uses it)
+          old="$(kubectl -n awx get awxbackup awx-backup -o jsonpath='{.status.backupDirectory}')"
+          case "$old" in
+            /backups/tower-openshift-backup-????-??-??-??????) echo "old backup directory $old" ;;
+            *) echo "Unexpected directory of the old backup: $old" >&2; exit 1 ;;
+          esac
+          # Without clean_backup_on_delete an AWXBackup has no finalizer, so deleting it or its
+          # namespace never waits for the operator. The old backup had one; the operator takes it off.
+          deadline=$((SECONDS + 300))
+          for backup in awx-backup awx-backup-pg18; do
+            while true; do
+              finalizers="$(kubectl -n awx get awxbackup "$backup" -o jsonpath='{.metadata.finalizers}')"
+              if [ -z "$finalizers" ]; then echo "awxbackup/$backup has no finalizer"; break; fi
+              if [ $SECONDS -gt $deadline ]; then echo "awxbackup/$backup still has finalizers: $finalizers" >&2; exit 1; fi
+              sleep 5
+            done
+          done
+
       - name: Delete the upgraded instance
         run: |
           # The restore must work from the backup alone, and the runner has

@@ -75,12 +75,28 @@ To check the name of this secret, look at the postgresConfigurationSecret status
 The postgresql pod for the old deployment is used when backing up data to the new postgresql pod.  If your postgresql pod has a custom label,
 you can pass that via the `postgres_label_selector` variable to make sure the postgresql pod can be found.
 
+Every backup is written to its own directory on the volume, `/backups/tower-openshift-backup-<date and time>-<uid of the AWXBackup>`, so
+backups that start in the same second never share a directory. The name is in the `backupDirectory` status; a restore reads it from there,
+and restores of backups with the older name (without the uid) work as before.
+
 It is also possible to tie the lifetime of the backup files to that of the AWXBackup resource object. To do that you can set the
 `clean_backup_on_delete` value to true. This will delete the `backupDirectory` on the pvc associated with the AWXBackup object deleted.
 
 ```
 clean_backup_on_delete: true
 ```
+
+The AWXBackup then has a finalizer (`awx.ansible.com/finalizer`) that holds the deletion until the operator has removed the
+directory. If the operator is not running when the AWXBackup is deleted (for example when the whole namespace is deleted at
+once), the AWXBackup and the namespace stay in `Terminating` until the operator runs again. To get out without the operator,
+remove the finalizer; the backup directory then stays on the volume:
+
+```
+kubectl -n <namespace> patch awxbackup <name> --type=merge -p '{"metadata":{"finalizers":null}}'
+```
+
+Without `clean_backup_on_delete` the AWXBackup has no finalizer, so deleting it (or its namespace) never waits for the operator.
+The operator takes the finalizer off AWXBackups that already had one (made before this behaviour) the next time it runs for them.
 
 Variable to define Pull policy.You can pass other options like `Always`, `always`, `Never`, `never`, `IfNotPresent`, `ifnotpresent`.
 
