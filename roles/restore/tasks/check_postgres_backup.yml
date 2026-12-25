@@ -4,8 +4,8 @@
     namespace: "{{ backup_pvc_namespace }}"
     pod: "{{ ansible_operator_meta.name }}-db-management"
     container: "{{ ansible_operator_meta.name }}-db-management"
-    command: |
-      stat {{ backup_dir }}/tower.db
+    command: >-
+      stat {{ (backup_dir ~ '/tower.db') | quote }}
   changed_when: false
   failed_when: false
   register: _tower_db

@@ -96,7 +96,7 @@ To see the text from the CRD on your cluster, run for example `kubectl explain a
 | `node_selector` | string | not set | nodeSelector for the pods | [assigning awx pods to specific nodes](advanced-configuration/assigning-awx-pods-to-specific-nodes.md) |
 | `nodeport_port` | integer | not set | Port to use for the nodeport | [network and tls configuration](network-and-tls-configuration.md) |
 | `old_postgres_configuration_secret` | string | not set | Secret where the old database configuration can be found for data migration |  |
-| `pg_dump_suffix` | string | not set | Additional parameters for the pg_dump command during a migration |  |
+| `pg_dump_suffix` | string | not set | Additional parameters for the pg_dump command during a migration. Only pg_dump options: letters, digits and `= . _ : / , * + @ % -`, parts of a word may be in single or double quotes. Other characters (`;` `&` `$` and so on) are refused |  |
 | `postgres_annotations` | string | not set | Annotations to add to the Postgres deployment. |  |
 | `postgres_configuration_secret` | string | not set | Secret where the database configuration can be found | [database configuration](database-configuration.md) |
 | `postgres_data_volume_init` | boolean | `false` | Sets permissions on the /var/lib/pgdata/data for postgres container using an init container (not Openshift) |  |
@@ -217,7 +217,7 @@ To see the text from the CRD on your cluster, run for example `kubectl explain a
 | `deployment_name` (required) | string | not set | Name of the deployment to be backed up |  |
 | `image_pull_policy` | string | `IfNotPresent` | The image pull policy Allowed: `Always`, `always`, `Never`, `never`, `IfNotPresent`, `ifnotpresent`. | [deploying a specific version of awx](advanced-configuration/deploying-a-specific-version-of-awx.md) |
 | `no_log` | boolean | `true` | Configure no_log for no_log tasks | [no log](advanced-configuration/no-log.md) |
-| `pg_dump_suffix` | string | not set | Additional parameters for the pg_dump command |  |
+| `pg_dump_suffix` | string | not set | Additional parameters for the pg_dump command. Only pg_dump options: letters, digits and `= . _ : / , * + @ % -`, parts of a word may be in single or double quotes. Other characters (`;` `&` `$` and so on) are refused |  |
 | `postgres_image` | string | not set | Registry path to the PostgreSQL container to use | [database configuration](database-configuration.md) |
 | `postgres_image_version` | string | not set | PostgreSQL container image version to use | [database configuration](database-configuration.md) |
 | `postgres_label_selector` | string | not set | Label selector used to identify postgres pod for backing up data |  |

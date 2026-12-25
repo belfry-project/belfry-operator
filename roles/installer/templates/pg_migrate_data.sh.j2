@@ -1,0 +1,35 @@
+{#- pg_dump_suffix is a list of words, each word with parts in single or double quotes that hold no other
+    quote; migrate_data.yml refuses anything else. The words are taken apart here and quoted again, so no
+    part of the value is read by the shell. -#}
+{%- set word = "(?:[A-Za-z0-9=._:/,*+@%-]|'[A-Za-z0-9 =._:/,*+@%-]*'|\"[A-Za-z0-9 =._:/,*+@%-]*\")+" -%}
+{%- set grant_user = '"' ~ (awx_postgres_user | string | replace('"', '""')) ~ '"' -%}
+function end_keepalive {
+  rc=$?
+  rm -f "$1"
+  kill $(cat /proc/$2/task/$2/children 2>/dev/null) 2>/dev/null || true
+  wait $2 || true
+  exit $rc
+}
+keepalive_file="$(mktemp)"
+while [[ -f "$keepalive_file" ]]; do
+  echo 'Migrating data from old database...'
+  sleep 60
+done &
+keepalive_pid=$!
+trap 'end_keepalive "$keepalive_file" "$keepalive_pid"' EXIT SIGINT SIGTERM
+echo keepalive_pid: $keepalive_pid
+set -e -o pipefail
+psql -c {{ ('GRANT postgres TO ' ~ grant_user) | quote }}
+PGPASSWORD="$PGPASSWORD_OLD" pg_dump \
+  -h {{ awx_old_postgres_host | string | quote }} \
+  -U {{ awx_old_postgres_user | string | quote }} \
+  -d {{ awx_old_postgres_database | string | quote }} \
+  -p {{ awx_old_postgres_port | string | quote }} \
+  -F custom
+{%- for part in pg_dump_suffix | default('') | string | regex_findall(word) %} {{ part | replace("'", '') | replace('"', '') | quote }}{% endfor %} \
+  | PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --clean --if-exists \
+  -U {{ database_username | string | quote }} \
+  -d {{ database_name | string | quote }}
+psql -c {{ ('REVOKE postgres FROM ' ~ grant_user) | quote }}
+set +e +o pipefail
+echo 'Successful'

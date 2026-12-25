@@ -9,7 +9,8 @@ involvedObject:
   kind: {{ kind }}
   name: {{ ansible_operator_meta.name }}
   namespace: "{{ ansible_operator_meta.namespace }}"
-message: {{ error_msg }}
+# a JSON string is a YAML string; an event message holds at most 1024 characters
+message: {{ error_msg | trim | truncate(1000, true, "...") | to_json }}
 reason: BackupFailed
 type: Warning
 firstTimestamp: "{{ now }}"

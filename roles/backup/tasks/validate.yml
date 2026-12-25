@@ -1,0 +1,24 @@
+---
+# Values from the AWXBackup resource end up in a shell command in the
+# management pod. They are quoted there, and the ones that are meant to be
+# plain words are refused here when they hold anything else, with a message
+# that says what to change.
+- name: Refuse a pg_dump_suffix that is not a list of plain pg_dump options
+  when: >-
+    not (pg_dump_suffix | default('') | string
+         is match("^ *(?:(?:[A-Za-z0-9=._:/,*+@%-]|'[A-Za-z0-9 =._:/,*+@%-]*'|\"[A-Za-z0-9 =._:/,*+@%-]*\")+(?: +|\Z))*\Z"))
+  block:
+    - name: Set error message
+      set_fact:
+        error_msg: >-
+          pg_dump_suffix may only hold pg_dump options made of letters, digits and the characters = . _ : / , * + @ % -
+          (a part of a word may be put in single or double quotes), for example
+          "--exclude-table-data 'main_jobevent*' --no-comments". It holds a character that a shell treats in a special way
+          (; & | $ ` ( ) < > \ a quote that is not closed, or a line break), so the backup was not started.
+
+    - name: Handle error
+      import_tasks: error_handling.yml
+
+    - name: Fail early if pg_dump_suffix is not valid
+      fail:
+        msg: "{{ error_msg }}"

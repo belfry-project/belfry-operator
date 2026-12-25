@@ -1,0 +1,20 @@
+---
+# The directory of a backup is made by init.yml: /backups/tower-openshift-backup-<time>. A
+# backup_dir that comes from anywhere else is refused before anything is written to it.
+- name: Refuse a backup directory that is not below /backups
+  when: >-
+    not (backup_dir | string is match('^/backups(/[A-Za-z0-9._-]+)+\Z'))
+    or (backup_dir | string).split('/') | select('in', ['.', '..']) | list | length > 0
+  block:
+    - name: Set error message
+      set_fact:
+        error_msg: >-
+          The directory for the backup must be a directory below /backups; it is made by the operator and cannot be set.
+          The backup was not started.
+
+    - name: Handle error
+      import_tasks: error_handling.yml
+
+    - name: Fail early if the backup directory is not valid
+      fail:
+        msg: "{{ error_msg }}"

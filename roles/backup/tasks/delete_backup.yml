@@ -1,8 +1,22 @@
 ---
+# backup_dir is the directory that was made for this backup (the status
+# backupDirectory). Anything else is not removed, and the AWXBackup is deleted
+# without waiting for it.
 - name: Cleanup backup associated with this option if enabled
+  when: >-
+    backup_dir | string is match('^/backups(/[A-Za-z0-9._-]+)+\Z')
+    and not (backup_dir | string).split('/') | select('in', ['.', '..']) | list | length
   k8s_exec:
     namespace: "{{ backup_pvc_namespace }}"
     pod: "{{ ansible_operator_meta.name }}-db-management"
     container: "{{ ansible_operator_meta.name }}-db-management"
-    command: >-
-      bash -c 'rm -rf {{ backup_dir  }}'
+    command: rm -rf -- {{ backup_dir | string | quote }}
+
+- name: Say that the backup directory was not removed
+  when: >-
+    not (backup_dir | string is match('^/backups(/[A-Za-z0-9._-]+)+\Z'))
+    or (backup_dir | string).split('/') | select('in', ['.', '..']) | list | length > 0
+  debug:
+    msg: >-
+      The backup directory is not a directory below /backups, so it was not removed. The AWXBackup is deleted;
+      remove the directory from the backup volume by hand if it is still there.

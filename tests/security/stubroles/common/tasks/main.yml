@@ -1,0 +1,6 @@
+---
+# Stand-in for the common role (its tasks ask the cluster what kind it is)
+- name: Nothing to do
+  debug:
+    msg: stub
+    verbosity: 3

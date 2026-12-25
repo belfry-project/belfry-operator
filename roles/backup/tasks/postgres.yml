@@ -30,7 +30,7 @@
     pod: "{{ ansible_operator_meta.name }}-db-management"
     container: "{{ ansible_operator_meta.name }}-db-management"
     command: >-
-      touch {{ backup_dir }}/tower.db
+      touch {{ (backup_dir ~ '/tower.db') | quote }}
 
 - name: Set resolvable_db_host
   set_fact:
@@ -67,51 +67,21 @@
     namespace: "{{ ansible_operator_meta.namespace }}"
     pod: "{{ awx_task_pod_name }}"
     container: "{{ deployment_name }}-task"
-    command: awx-manage precreate_partitions --count='{{ precreate_partition_hours }}'
+    command: awx-manage precreate_partitions --count={{ precreate_partition_hours | string | quote }}
   when: precreate_partition_hours > 0
   register: result
   changed_when: "'Created partitions for' in result.stdout"
 
-- name: Set pg_dump command
-  set_fact:
-    pgdump: >-
-      pg_dump --clean --create
-      -h {{ resolvable_db_host }}
-      -U {{ awx_postgres_user }}
-      -d {{ awx_postgres_database }}
-      -p {{ awx_postgres_port }}
-      -F custom
-      {{ use_db_compression | bool | ternary('', '-Z 0') }}
-      {{ pg_dump_suffix }}
-  no_log: "{{ no_log }}"
-
+# The script is a template of the operator, not a variable: a custom resource
+# can set any variable (its spec is handed to the playbook as extra variables),
+# so the text of a command must not be one. Everything the resource or a Secret
+# holds is quoted in the template. The script is one quoted argument of bash -c.
 - name: Write pg_dump to backup on PVC
   k8s_exec:
     namespace: "{{ backup_pvc_namespace }}"
     pod: "{{ ansible_operator_meta.name }}-db-management"
     container: "{{ ansible_operator_meta.name }}-db-management"
-    command: |
-      bash -c "
-      function end_keepalive {
-        rc=$?
-        rm -f \"$1\"
-        kill $(cat /proc/$2/task/$2/children 2>/dev/null) 2>/dev/null || true
-        wait $2 || true
-        exit $rc
-      }
-      keepalive_file=\"$(mktemp)\"
-      while [[ -f \"$keepalive_file\" ]]; do
-        echo 'Dumping data from database...'
-        sleep 60
-      done &
-      keepalive_pid=$!
-      trap 'end_keepalive \"$keepalive_file\" \"$keepalive_pid\"' EXIT SIGINT SIGTERM
-      echo keepalive_pid: $keepalive_pid
-      set -e -o pipefail
-      PGPASSWORD='{{ awx_postgres_pass }}' {{ pgdump }} > {{ backup_dir }}/tower.db
-      set +e +o pipefail
-      echo 'Successful'
-      "
+    command: bash -c {{ lookup('template', 'pg_dump.sh.j2') | quote }}
   register: data_migration
   no_log: "{{ no_log }}"
   failed_when: "'Successful' not in data_migration.stdout"
