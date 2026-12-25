@@ -88,8 +88,11 @@
         namespace: "{{ ansible_operator_meta.namespace }}"
         name: "{{ _migration_check_job_name }}"
       register: _migration_check
+      # Only the Job created above counts (same uid): the result of an earlier
+      # Job of this name must never tell that no migrations are pending
       until: >-
         ((_migration_check.resources | default([]) | length) > 0
+         and _migration_check.resources[0].metadata.uid == (_migration_check_created.result.metadata.uid | default('no uid'))
          and ((_migration_check.resources[0].status.succeeded | default(0) | int) == 1
               or (_migration_check.resources[0].status.failed | default(0) | int) > 0))
         or (_migration_check is succeeded and _run_resource_gone | bool)
@@ -113,6 +116,7 @@
           {{ not (_migration_check is succeeded
                   and not (_migration_check.skipped | default(false))
                   and (_migration_check.resources | default([]) | length) > 0
+                  and _migration_check.resources[0].metadata.uid == (_migration_check_created.result.metadata.uid | default('no uid'))
                   and (_migration_check.resources[0].status.succeeded | default(0) | int) == 1) }}
 
     - name: Delete the Job that checked for pending migrations
