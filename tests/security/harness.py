@@ -171,6 +171,7 @@ def render(template, extra_vars=None):
     env = dict(os.environ)
     env.update({'ANSIBLE_HOME': os.path.join(sandbox, 'ansible-home'), 'ANSIBLE_LOCAL_TEMP': os.path.join(sandbox, 'ansible-tmp'),
                 'ANSIBLE_REMOTE_TEMP': os.path.join(sandbox, 'ansible-tmp'), 'ANSIBLE_NOCOLOR': '1', 'TMPDIR': sandbox,
+                'ANSIBLE_FILTER_PLUGINS': os.path.join(ROOT, 'roles', role, 'filter_plugins'),
                 'ANSIBLE_ROLES_PATH': roles, 'ANSIBLE_ALLOW_BROKEN_CONDITIONALS': '1'})
     p = subprocess.run(['ansible-playbook', os.path.join(HERE, 'playbooks', 'run_tasks.yml'), '-e', '@' + varfile],
                        capture_output=True, text=True, env=env, cwd=sandbox)
