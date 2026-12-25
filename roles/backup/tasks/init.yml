@@ -104,11 +104,15 @@
     backup_dir: "/backups/tower-openshift-backup-{{ now }}"
   when: not finalizer_run | bool
 
+- name: Check the directory for the backup
+  include_tasks: check_backup_dir.yml
+  when: not finalizer_run | bool
+
 - name: Create directory for backup
   k8s_exec:
     namespace: "{{ backup_pvc_namespace }}"
     pod: "{{ ansible_operator_meta.name }}-db-management"
     container: "{{ ansible_operator_meta.name }}-db-management"
     command: >-
-      mkdir -p {{ backup_dir }}
+      mkdir -p {{ backup_dir | quote }}
   when: not finalizer_run | bool

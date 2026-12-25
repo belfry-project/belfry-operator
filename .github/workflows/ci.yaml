@@ -100,6 +100,25 @@ jobs:
         with:
           name: awx_operator_molecule_test
           path: ${{ env.DEBUG_OUTPUT_DIR }}
+  # Runs the tasks and templates that build shell commands, passwords and
+  # restore input with stand-in Kubernetes modules (tests/security)
+  security-tests:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    name: shell command and input tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install ansible-core
+        run: pip install ansible-core pyyaml
+
+      - name: Run the tests
+        run: python -m unittest discover -s tests/security -v
   no-log:
     needs: changes
     if: needs.changes.outputs.code == 'true'

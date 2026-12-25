@@ -90,11 +90,13 @@
         pod: "{{ ansible_operator_meta.name }}-db-management"
         container: "{{ ansible_operator_meta.name }}-db-management"
         command: >-
-          bash -c "PGPASSWORD='{{ _target_pass }}' psql -X -tA -v ON_ERROR_STOP=1
-          -h {{ _target_host }} -p {{ _target_port }} -U {{ _target_user }} -d {{ _target_database }}
-          -c \"SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          env PGPASSWORD={{ _target_pass | string | quote }}
+          psql -X -tA -v ON_ERROR_STOP=1
+          -h {{ _target_host | string | quote }} -p {{ _target_port | string | quote }}
+          -U {{ _target_user | string | quote }} -d {{ _target_database | string | quote }}
+          -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-          AND (left(c.relname, 5) = 'main_' OR c.relname IN ('conf_setting', 'django_migrations'))\""
+          AND (left(c.relname, 5) = 'main_' OR c.relname IN ('conf_setting', 'django_migrations'))"
       register: _target_tables
       changed_when: false
       failed_when: false

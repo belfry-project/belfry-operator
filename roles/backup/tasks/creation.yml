@@ -32,6 +32,8 @@
   - this_backup['resources'][0]['metadata']['labels']
 
 - block:
+  - include_tasks: validate.yml
+
   - include_tasks: init.yml
 
   - include_tasks: set_database_config.yml

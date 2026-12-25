@@ -1,0 +1,23 @@
+---
+# Runs one task file of a role with the stand-in modules (tests/security/collections).
+# -e role_name, tasks_from and the variables of the case; see test_commands.py.
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  collections:
+    - kubernetes.core
+    - operator_sdk.util
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  tasks:
+    - name: Run the task file under test
+      include_role:
+        name: "{{ role_name }}"
+        tasks_from: "{{ tasks_from }}"
+
+    - name: Write the variables that the test wants to look at
+      copy:
+        dest: "{{ lookup('env', 'SECTEST_SANDBOX') }}/facts.json"
+        content: "{{ dict(dump_vars | zip(dump_vars | map('extract', vars) | list)) | to_json }}"
+        mode: "0600"
+      when: dump_vars is defined

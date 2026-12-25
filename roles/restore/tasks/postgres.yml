@@ -39,11 +39,14 @@
         pod: "{{ ansible_operator_meta.name }}-db-management"
         container: "{{ ansible_operator_meta.name }}-db-management"
         command: >-
-          bash -c "PGPASSWORD='{{ awx_postgres_pass }}' psql -X -tA -F ' ' -v ON_ERROR_STOP=1
-          -h {{ awx_postgres_host }} -p {{ awx_postgres_port }} -U {{ awx_postgres_user }} -d postgres
-          -c \"SELECT (r.rolcreatedb OR r.rolsuper)::text,
+          env PGPASSWORD={{ awx_postgres_pass | string | quote }}
+          psql -X -tA -F ' ' -v ON_ERROR_STOP=1
+          -h {{ awx_postgres_host | string | quote }} -p {{ awx_postgres_port | string | quote }}
+          -U {{ awx_postgres_user | string | quote }} -d postgres
+          -c {{ ("SELECT (r.rolcreatedb OR r.rolsuper)::text,
           COALESCE((SELECT (r.rolsuper OR pg_has_role(current_user, d.datdba, 'MEMBER'))::text FROM pg_database d
-          WHERE d.datname = '{{ awx_postgres_database }}'), 'missing') FROM pg_roles r WHERE r.rolname = current_user\""
+          WHERE d.datname = '" ~ (awx_postgres_database | string | replace("'", "''")) ~ "'), 'missing')
+          FROM pg_roles r WHERE r.rolname = current_user") | quote }}
       register: _drop_privileges
       changed_when: false
       failed_when: false
@@ -158,14 +161,6 @@
     resolvable_db_host: '{{ (awx_postgres_type == "managed") | ternary(awx_postgres_host + "." + ansible_operator_meta.namespace + ".svc." + cluster_name, awx_postgres_host) }}'  # yamllint disable-line rule:line-length
   no_log: "{{ no_log }}"
 
-- name: Set pg_isready command
-  ansible.builtin.set_fact:
-    pg_isready: >-
-      pg_isready
-      -h {{ resolvable_db_host }}
-      -p {{ awx_postgres_port }}
-  no_log: "{{ no_log }}"
-
 # The restore must write to the database that target_database.yml checked
 # (and that the user may have confirmed): the AWX resource is deployed between
 # the two, and the secret is read again from the cluster.
@@ -201,19 +196,6 @@
   set_fact:
     restore_reset_db: "{{ awx_postgres_type == 'unmanaged' and restore_target_populated | bool and not restore_recreate_db | bool }}"
 
-- name: Set the command that empties the external database
-  set_fact:
-    pg_reset: >-
-      PGPASSWORD='{{ awx_postgres_pass }}' psql -v ON_ERROR_STOP=1
-      -U {{ awx_postgres_user }}
-      -h {{ resolvable_db_host }}
-      -d {{ awx_postgres_database }}
-      -p {{ awx_postgres_port }}
-      -c 'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename = current_user;'
-      -c 'DROP OWNED BY CURRENT_USER CASCADE;' ;
-  no_log: "{{ no_log }}"
-  when: restore_reset_db | bool
-
 # From here on the database is written to: a restore that fails after this
 # point is a retry of this restore, which may empty the database again
 - name: Record the database the restore writes to
@@ -226,34 +208,6 @@
       restoreDatabase: "{{ awx_postgres_host }}:{{ awx_postgres_port }}/{{ awx_postgres_database }}"
   when: awx_postgres_type == 'unmanaged'
 
-# pg_restore 18 (the client in the management pod) sends SET transaction_timeout,
-# which servers before PostgreSQL 17 refuse: it then exits with 1 although the
-# data is restored. For those servers the restore is written as SQL, without
-# that one line of the header, and run by psql, which stops at the first error.
-- name: Set pg_restore command
-  set_fact:
-    pg_restore_flags: "{{ restore_recreate_db | bool | ternary('', '--clean --if-exists') }} --no-owner --no-acl"
-    pg_restore: >-
-      pg_restore {{ restore_recreate_db | bool | ternary('', '--clean --if-exists') }} --no-owner --no-acl
-      -U {{ awx_postgres_user }}
-      -h {{ resolvable_db_host }}
-      -d {{ awx_postgres_database }}
-      -p {{ awx_postgres_port }}
-    pg_psql: >-
-      psql -X -q -v ON_ERROR_STOP=1
-      -U {{ awx_postgres_user }}
-      -h {{ resolvable_db_host }}
-      -d {{ awx_postgres_database }}
-      -p {{ awx_postgres_port }}
-    pg_server_version: >-
-      psql -X -tA
-      -U {{ awx_postgres_user }}
-      -h {{ resolvable_db_host }}
-      -d {{ awx_postgres_database }}
-      -p {{ awx_postgres_port }}
-      -c 'SHOW server_version_num'
-  no_log: "{{ no_log }}"
-
 # The database user only has CREATEDB while the database is recreated and
 # restored: the always section also revokes it when the restore fails. The
 # failure still fails the reconcile, and the retry grants it again.
@@ -265,87 +219,17 @@
         pod: "{{ postgres_pod_name }}"
         container: postgres
         command: >-
-          psql -v ON_ERROR_STOP=1 -c "ALTER USER \"{{ awx_postgres_user }}\" CREATEDB;"
+          psql -v ON_ERROR_STOP=1 -c {{ ('ALTER USER "' ~ (awx_postgres_user | string | replace('"', '""')) ~ '" CREATEDB;') | quote }}
       when:
         - restore_recreate_db | bool
         - awx_postgres_type == 'managed'
-
-    - name: Drop and create the database before restoring
-      block:
-        # IF EXISTS: a restore that failed between the drop and the create can be
-        # retried. FORCE ends the connections that are left.
-        - name: Set drop db command
-          set_fact:
-            pg_drop_db: >-
-              PGPASSWORD='{{ awx_postgres_pass }}' psql -v ON_ERROR_STOP=1
-              -U {{ awx_postgres_user }}
-              -h {{ resolvable_db_host }}
-              -d postgres
-              -p {{ awx_postgres_port }}
-              -c 'DROP DATABASE IF EXISTS \"{{ awx_postgres_database }}\" WITH (FORCE);' ;
-          no_log: "{{ no_log }}"
-
-        - name: Set create db command
-          set_fact:
-            pg_create_db: >-
-              PGPASSWORD='{{ awx_postgres_pass }}' psql -v ON_ERROR_STOP=1
-              -U {{ awx_postgres_user }}
-              -h {{ resolvable_db_host }}
-              -d postgres
-              -p {{ awx_postgres_port }}
-              -c 'CREATE DATABASE \"{{ awx_postgres_database }}\" WITH OWNER = \"{{ awx_postgres_user }}\";' ;
-          no_log: "{{ no_log }}"
-
-        - name: Set complete pg restore command
-          set_fact:
-            pg_drop_create: >-
-              {{ pg_drop_db }}
-              {{ pg_create_db }}
-      when: restore_recreate_db | bool
 
     - name: Restore Postgres database
       kubernetes.core.k8s_exec:
         namespace: "{{ backup_pvc_namespace }}"
         pod: "{{ ansible_operator_meta.name }}-db-management"
         container: "{{ ansible_operator_meta.name }}-db-management"
-        command: |
-          bash -c "
-          function end_keepalive {
-            rc=$?
-            rm -f \"$1\"
-            kill $(cat /proc/$2/task/$2/children 2>/dev/null) 2>/dev/null || true
-            wait $2 || true
-            exit $rc
-          }
-          keepalive_file=\"$(mktemp)\"
-          until {{ pg_isready }} &> /dev/null
-          do
-              echo \"Waiting until Postgres is accepting connections...\"
-              sleep 2
-          done
-          while [[ -f \"$keepalive_file\" ]]; do
-            echo 'Migrating data from old database...'
-            sleep 60
-          done &
-          keepalive_pid=$!
-          trap 'end_keepalive \"$keepalive_file\" \"$keepalive_pid\"' EXIT SIGINT SIGTERM
-          echo keepalive_pid: $keepalive_pid
-          set -e -o pipefail
-          {{ pg_drop_create }}
-          {{ pg_reset }}
-          server_version_num=$(PGPASSWORD='{{ awx_postgres_pass }}' {{ pg_server_version }})
-          echo \"PostgreSQL server_version_num: $server_version_num\"
-          if [ \"$server_version_num\" -lt 170000 ]; then
-            PGPASSWORD='{{ awx_postgres_pass }}' pg_restore {{ pg_restore_flags }} -f - {{ backup_dir }}/tower.db \
-              | LC_ALL=C sed -E '1,/^(COPY|CREATE|ALTER) /{/^SET transaction_timeout = 0;$/d}' \
-              | PGPASSWORD='{{ awx_postgres_pass }}' {{ pg_psql }}
-          else
-            PGPASSWORD='{{ awx_postgres_pass }}' {{ pg_restore }} {{ backup_dir }}/tower.db
-          fi
-          PG_RC=$?
-          set +e +o pipefail
-          exit $PG_RC
-          "
+        command: bash -c {{ lookup('template', 'pg_restore.sh.j2') | quote }}
       register: data_migration
       failed_when: false
       no_log: "{{ no_log }}"
@@ -391,7 +275,7 @@
         pod: "{{ postgres_pod_name }}"
         container: postgres
         command: >-
-          psql -v ON_ERROR_STOP=1 -c "ALTER USER \"{{ awx_postgres_user }}\" NOCREATEDB;"
+          psql -v ON_ERROR_STOP=1 -c {{ ('ALTER USER "' ~ (awx_postgres_user | string | replace('"', '""')) ~ '" NOCREATEDB;') | quote }}
       when:
         - restore_recreate_db | bool
         - awx_postgres_type == 'managed'

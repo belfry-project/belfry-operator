@@ -36,6 +36,9 @@
   when:
     - backup_name is defined and backup_name != ''
 
+- name: Check the values that are used in shell commands
+  include_tasks: validate.yml
+
 # Check to make sure provided pvc exists, error loudly if not.  Otherwise, the management pod will just stay in pending state forever.
 - name: Check provided PVC exists
   k8s_info:
@@ -100,7 +103,7 @@
     pod: "{{ ansible_operator_meta.name }}-db-management"
     container: "{{ ansible_operator_meta.name }}-db-management"
     command: >-
-      bash -c "stat {{ backup_dir }}"
+      stat {{ backup_dir | quote }}
   register: stat_backup_dir
 
 - name: Error if backup dir is missing

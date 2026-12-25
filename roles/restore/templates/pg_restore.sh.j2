@@ -1,0 +1,58 @@
+{#- The script of the restore. It is a template of the operator, not a variable: a custom resource can set
+    any variable (its spec is handed to the playbook as extra variables), so the text of a command must
+    not be one. Everything that comes from the resource, the backup or a Secret is quoted here.
+
+    pg_restore 18 (the client in the management pod) sends SET transaction_timeout, which servers before
+    PostgreSQL 17 refuse: it then exits with 1 although the data is restored. For those servers the
+    restore is written as SQL, without that one line of the header, and run by psql, which stops at the
+    first error.
+
+    A database that is dropped is dropped IF EXISTS: a restore that failed between the drop and the create
+    can be retried. FORCE ends the connections that are left. -#}
+{%- set host = resolvable_db_host | string | quote -%}
+{%- set port = awx_postgres_port | string | quote -%}
+{%- set user = awx_postgres_user | string | quote -%}
+{%- set database = awx_postgres_database | string | quote -%}
+{%- set password = awx_postgres_pass | string | quote -%}
+{%- set flags = restore_recreate_db | bool | ternary('', '--clean --if-exists') -%}
+{%- set tower_db = (backup_dir ~ '/tower.db') | quote -%}
+function end_keepalive {
+  rc=$?
+  rm -f "$1"
+  kill $(cat /proc/$2/task/$2/children 2>/dev/null) 2>/dev/null || true
+  wait $2 || true
+  exit $rc
+}
+keepalive_file="$(mktemp)"
+until pg_isready -h {{ host }} -p {{ port }} &> /dev/null
+do
+    echo "Waiting until Postgres is accepting connections..."
+    sleep 2
+done
+while [[ -f "$keepalive_file" ]]; do
+  echo 'Migrating data from old database...'
+  sleep 60
+done &
+keepalive_pid=$!
+trap 'end_keepalive "$keepalive_file" "$keepalive_pid"' EXIT SIGINT SIGTERM
+echo keepalive_pid: $keepalive_pid
+set -e -o pipefail
+{% if restore_recreate_db | bool %}
+PGPASSWORD={{ password }} psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d postgres -p {{ port }} -c {{ ('DROP DATABASE IF EXISTS "' ~ (awx_postgres_database | string | replace('"', '""')) ~ '" WITH (FORCE);') | quote }} ;
+PGPASSWORD={{ password }} psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d postgres -p {{ port }} -c {{ ('CREATE DATABASE "' ~ (awx_postgres_database | string | replace('"', '""')) ~ '" WITH OWNER = "' ~ (awx_postgres_user | string | replace('"', '""')) ~ '";') | quote }} ;
+{% endif %}
+{% if restore_reset_db | bool %}
+PGPASSWORD={{ password }} psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }} -c 'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename = current_user;' -c 'DROP OWNED BY CURRENT_USER CASCADE;' ;
+{% endif %}
+server_version_num=$(PGPASSWORD={{ password }} psql -X -tA -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }} -c 'SHOW server_version_num')
+echo "PostgreSQL server_version_num: $server_version_num"
+if [ "$server_version_num" -lt 170000 ]; then
+  PGPASSWORD={{ password }} pg_restore {{ flags }} --no-owner --no-acl -f - {{ tower_db }} \
+    | LC_ALL=C sed -E '1,/^(COPY|CREATE|ALTER) /{/^SET transaction_timeout = 0;$/d}' \
+    | PGPASSWORD={{ password }} psql -X -q -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }}
+else
+  PGPASSWORD={{ password }} pg_restore {{ flags }} --no-owner --no-acl -U {{ user }} -h {{ host }} -d {{ database }} -p {{ port }} {{ tower_db }}
+fi
+PG_RC=$?
+set +e +o pipefail
+exit $PG_RC

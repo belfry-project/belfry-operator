@@ -1,0 +1,41 @@
+---
+# Values from the AWXRestore resource (or from the status of the AWXBackup it
+# names) end up in shell commands in the management pod. They are quoted there,
+# and the ones that are meant to be a path or a name are refused here when they
+# hold anything else, with a message that says what to change.
+- name: Refuse a backup_dir that is not a directory on the backup volume
+  when: >-
+    backup_dir | default('') | string != ''
+    and (not (backup_dir | string is match('^/backups(/[A-Za-z0-9._-]+)+\Z'))
+         or '..' in (backup_dir | string).split('/'))
+  block:
+    - name: Set error message
+      set_fact:
+        error_msg: >-
+          backup_dir must be a directory on the backup volume, for example /backups/tower-openshift-backup-2024-01-01-000000:
+          it starts with /backups and only holds letters, digits and the characters . _ - in each directory name, and no
+          directory named "..". The value given is not valid, so the restore was not started. See the backupDirectory
+          status on your AWXBackup for the correct value.
+
+    - name: Handle error
+      import_tasks: error_handling.yml
+
+    - name: Fail early if backup_dir is not valid
+      fail:
+        msg: "{{ error_msg }}"
+
+- name: Refuse a cluster_name that is not a DNS name
+  when: not (cluster_name | default('') | string is match('^[A-Za-z0-9][A-Za-z0-9.-]*\Z'))
+  block:
+    - name: Set error message
+      set_fact:
+        error_msg: >-
+          cluster_name must be the DNS domain of the cluster, for example cluster.local: letters, digits, dots and hyphens.
+          The value given is not valid, so the restore was not started.
+
+    - name: Handle error
+      import_tasks: error_handling.yml
+
+    - name: Fail early if cluster_name is not valid
+      fail:
+        msg: "{{ error_msg }}"
