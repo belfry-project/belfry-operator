@@ -398,6 +398,9 @@ jobs:
   # the job that downloads kustomize and holds contents: write.
   attest-manifest:
     needs: manifests
+    # Without a condition GitHub skips this job when any job before it was
+    # skipped, and the comparison or the tests always are
+    if: ${{ !cancelled() && needs.manifests.result == 'success' }}
     name: Attest the install manifest
     runs-on: ubuntu-latest
     timeout-minutes: 10
