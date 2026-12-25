@@ -293,4 +293,60 @@ done
 [ "$(psql_db awx_again "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data is not in the new database"
 $upgrade/wait-for-awx.sh "$image" src
 
+echo "== Restore an instance at once after it was deleted while the operator waits for a migration Job"
+# An image change makes the operator start the Job that checks for pending
+# migrations, and wait for it. No pod can be created, so the Job cannot finish:
+# the operator waits for it, as for any slow migration. The Job is removed with
+# the resource, so the run of the deleted instance would wait for the end of its
+# retries (10 minutes) and the operator would start no run for the new resource
+# before. It must stop within a minute.
+create_database awx_again2
+db_secret again2-db awx_again2
+kubectl -n awx apply -f - <<'YAML'
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: no-new-pods
+  namespace: awx
+spec:
+  hard:
+    pods: "0"
+YAML
+kubectl -n awx patch awx src --type merge -p '{"spec": {"image_version": "wait-for-migration-test"}}'
+deadline=$((SECONDS + 300))
+until kubectl -n awx get jobs -o name | grep -q '/src-migcheck-'; do
+  [ $SECONDS -lt $deadline ] || fail "the operator did not start the Job that checks for pending migrations"
+  sleep 2
+done
+[ -z "$(kubectl -n awx get pods -o name | grep '/src-migcheck-' || true)" ] || fail "the Job of the check has a pod"
+old_uid="$(kubectl -n awx get awx src -o jsonpath='{.metadata.uid}')"
+kubectl -n awx delete awx src --wait --timeout=2m
+kubectl -n awx delete resourcequota no-new-pods
+kubectl apply -f - <<'YAML'
+apiVersion: awx.ansible.com/v1beta1
+kind: AWXRestore
+metadata:
+  name: at-once-migration
+  namespace: awx
+spec:
+  deployment_name: src
+  backup_name: src-backup
+  spec_overrides:
+    postgres_configuration_secret: again2-db
+YAML
+# The operator works on the new resource: its run has started
+deadline=$((SECONDS + 300))
+until [ "$(kubectl -n awx get awx src -o jsonpath='{.status.conditions[?(@.type=="Running")].reason}' 2> /dev/null)" = Running ]; do
+  [ $SECONDS -lt $deadline ] || fail "the operator did not start a run for the new resource while the run of the deleted one waits for a migration Job"
+  sleep 2
+done
+[ "$(kubectl -n awx get awx src -o jsonpath='{.metadata.uid}')" != "$old_uid" ] || fail "src is still the old resource"
+deadline=$((SECONDS + 900))
+until [ "$(kubectl -n awx get awxrestore at-once-migration -o jsonpath='{.status.restoreComplete}')" = true ]; do
+  [ $SECONDS -lt $deadline ] || fail "the restore right after the deletion did not complete"
+  sleep 5
+done
+[ "$(psql_db awx_again2 "SELECT count(*) FROM main_organization WHERE name = 'safety-org'")" = 1 ] || fail "the data is not in the new database"
+$upgrade/wait-for-awx.sh "$image" src
+
 echo "all checks passed"

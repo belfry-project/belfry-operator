@@ -553,3 +553,14 @@ extra_settings_files: {}
 
 # idle_deployment - Scale down deployments to put AWX into an idle state
 idle_deployment: false
+
+# Whether the AWX resource this run was started for is gone: deleted, being
+# deleted, or replaced by a resource of the same name (another uid). Only for
+# the `until` of long waits, which end early on it (_run_uid is set at the start
+# of install.yml). An API error also reads as gone here, so the task that
+# follows such a wait, check_run_current.yml, must confirm it with retries.
+_run_resource_gone: >-
+  {%- set r = query('kubernetes.core.k8s', api_version=api_version, kind=kind, namespace=ansible_operator_meta.namespace,
+                    resource_name=ansible_operator_meta.name, errors='ignore')
+              | default([], true) | select('mapping') | list -%}
+  {{ r | length == 0 or r[0].metadata.uid != _run_uid or (r[0].metadata.deletionTimestamp | default('')) != '' }}

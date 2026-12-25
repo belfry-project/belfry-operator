@@ -9,7 +9,7 @@ name: Restore with an external database
 # spec_overrides.postgres_configuration_secret; retry a restore that failed
 # halfway without confirmation; replace the original database when
 # confirm_overwrite_external_database is set; and restore an instance right
-# after it was deleted.
+# after it was deleted, also while the operator waits for a migration Job.
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ on:
       - '.github/workflows/restore-external-db-test.yml'
       - 'roles/restore/**'
       - 'roles/backup/**'
-      - 'roles/installer/tasks/install.yml'
+      - 'roles/installer/**'
       - 'config/crd/**'
 
 permissions:

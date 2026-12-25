@@ -1,0 +1,35 @@
+---
+# End the run when the AWX resource it was started for no longer exists, is
+# being deleted, or was replaced by a resource of the same name. The operator
+# starts no second run for a name while one is running, so the run of a deleted
+# resource that goes on waiting (for a restore, a Job or pods that are removed
+# with the resource) blocks the run of the new resource until the wait times out.
+# Include it right after a wait that ends early on _run_resource_gone.
+#
+# An API error is not "deleted": the look-up is retried and fails the run when
+# it keeps failing, and the run is tried again.
+- name: Look up the AWX resource of this run
+  kubernetes.core.k8s_info:
+    api_version: "{{ api_version }}"
+    kind: "{{ kind }}"
+    name: "{{ ansible_operator_meta.name }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+  register: _run_resource
+  until: _run_resource is succeeded
+  retries: 6
+  delay: 5
+
+- name: Stop when the AWX resource of this run no longer exists
+  when: >-
+    (_run_resource.resources | length) == 0
+    or _run_resource.resources[0].metadata.uid != _run_uid
+    or (_run_resource.resources[0].metadata.deletionTimestamp | default('')) != ''
+  block:
+    - name: Say why this run stops
+      debug:
+        msg: >-
+          The AWX resource {{ ansible_operator_meta.name }} this run was started for has been deleted.
+          The run stops; a new resource of the same name gets a run of its own.
+
+    - name: End the run of the deleted AWX resource
+      meta: end_play
