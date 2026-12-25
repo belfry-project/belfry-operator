@@ -14,6 +14,14 @@ metadata:
   labels:
     {{ db_management_labels | to_nice_yaml(indent=2) | indent(width=4) | trim }}
 spec:
+{% if is_k8s | default(false) | bool %}
+  # The postgres user of the image (uid 26) must be able to write to the backup
+  # volume. Volumes of many storage classes (Azure Disk and other block
+  # storage) belong to root. OpenShift sets the group itself.
+  securityContext:
+    fsGroup: 26
+    fsGroupChangePolicy: OnRootMismatch
+{% endif %}
   containers:
   - name: {{ ansible_operator_meta.name }}-db-management
     image: {{ _postgres_image | string | to_json }}
