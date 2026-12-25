@@ -305,11 +305,7 @@ db_secret again2-db awx_again2
 # The operator may still work on the restored instance (it migrates the database
 # first). A run that is going on would wait for a Job that the quota keeps from
 # starting, and the image change below would not get a run before it ends.
-deadline=$((SECONDS + 900))
-until [ "$(kubectl -n awx get awx src -o jsonpath='{.status.conditions[?(@.type=="Running")].reason}' 2> /dev/null)" != Running ]; do
-  [ $SECONDS -lt $deadline ] || fail "the operator is still working on src"
-  sleep 2
-done
+wait_operator_idle src
 kubectl -n awx apply -f - <<'YAML'
 apiVersion: v1
 kind: ResourceQuota

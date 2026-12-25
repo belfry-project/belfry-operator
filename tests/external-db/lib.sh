@@ -113,3 +113,21 @@ wait_instance_gone() {
     sleep 5
   done
 }
+
+# Wait until the operator has no reconcile running for an AWX resource. A run
+# that is still going on (also a further one right after a change was applied)
+# takes the place of the run a test wants to start and reads what the test
+# changes meanwhile. The Running reason must differ from "Running" at five
+# checks in a row (two seconds apart): wait_operator_idle INSTANCE
+wait_operator_idle() {
+  local deadline=$((SECONDS + 900)) idle=0
+  while [ "$idle" -lt 5 ]; do
+    [ $SECONDS -lt $deadline ] || fail "the operator is still working on $1"
+    if [ "$(kubectl -n awx get awx "$1" -o jsonpath='{.status.conditions[?(@.type=="Running")].reason}' 2> /dev/null)" = Running ]; then
+      idle=0
+    else
+      idle=$((idle + 1))
+    fi
+    sleep 2
+  done
+}
