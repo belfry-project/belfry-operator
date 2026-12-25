@@ -8,6 +8,11 @@
       state: file
     register: tmp_spec
 
+  - name: Check the temporary file
+    include_tasks: check_tmp_file.yml
+    vars:
+      _tmp_file_path: "{{ tmp_spec.path }}"
+
   - name: Get AWX object definition from pvc
     k8s_cp:
       namespace: "{{ backup_pvc_namespace }}"
@@ -17,5 +22,20 @@
       local_path: "{{ tmp_spec.path }}"
       state: from_pod
 
-  - name: Include spec vars to save them as a dict
-    include_vars: "{{ tmp_spec.path }}"
+  # The file is read as data, not loaded with include_vars: include_vars treats
+  # the strings in it as templates, and the file comes from a volume that other
+  # people can write to. Backups of earlier versions have the same format.
+  - name: Read the AWX object definition from the file
+    slurp:
+      src: "{{ tmp_spec.path }}"
+    register: _awx_object_file
+
+  # Backups written by some versions of Ansible mark strings with !unsafe;
+  # the YAML parser of the filter does not know that tag, and it is not needed
+  # for data that is never templated.
+  - name: Set the spec and the name of the backed up AWX resource as plain data
+    vars:
+      _awx_object: "{{ _awx_object_file.content | b64decode | regex_replace('(^|\\s)!unsafe\\s+', '\\1') | from_yaml }}"
+    set_fact:
+      spec: "{{ _awx_object.spec }}"
+      previous_deployment_name: "{{ _awx_object.previous_deployment_name }}"

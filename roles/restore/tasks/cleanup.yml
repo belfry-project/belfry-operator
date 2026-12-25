@@ -33,10 +33,16 @@
   file:
     path: "{{ tmp_spec.path }}"
     state: absent
-  when: tmp_spec.path is defined
+  when: >-
+    tmp_spec.path is defined
+    and (tmp_spec.path | string | dirname) in ['/tmp', '/var/tmp', lookup('env', 'TMPDIR') | default('/tmp', true)]
+    and (tmp_spec.path | string | basename) is match('^ansible\.[A-Za-z0-9_.-]+\Z')
 
-- name: Cleanup temp secret vars file
+- name: Cleanup temp secrets file
   file:
-    path: "{{ secret_vars.path }}"
+    path: "{{ tmp_secrets.path }}"
     state: absent
-  when: secret_vars.path is defined
+  when: >-
+    tmp_secrets.path is defined
+    and (tmp_secrets.path | string | dirname) in ['/tmp', '/var/tmp', lookup('env', 'TMPDIR') | default('/tmp', true)]
+    and (tmp_secrets.path | string | basename) is match('^ansible\.[A-Za-z0-9_.-]+\Z')
