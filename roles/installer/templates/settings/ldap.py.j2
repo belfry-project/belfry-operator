@@ -11,5 +11,5 @@ AUTH_LDAP_GLOBAL_OPTIONS = {}
 
 # Load LDAP BIND password from Kubernetes secret if define
 {% if ldap_password_secret -%}
-AUTH_LDAP_BIND_PASSWORD = "{{ ldap_bind_password }}"
+AUTH_LDAP_BIND_PASSWORD = {{ ldap_bind_password | string | to_json(ensure_ascii=False) }}
 {% endif %}
