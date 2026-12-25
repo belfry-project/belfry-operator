@@ -1,13 +1,6 @@
-{% if ldap_cacert_ca_crt %}
-import ldap
-
-AUTH_LDAP_GLOBAL_OPTIONS = {
-    ldap.OPT_X_TLS_REQUIRE_CERT: True,
-    ldap.OPT_X_TLS_CACERTFILE: "/etc/openldap/certs/ldap-ca.crt"
-}
-{% else %}
+# Belfry has no LDAP support: python-ldap is not in the image, so this file must not import it.
+# ldap_cacert_secret and ldap_password_secret are accepted and ignored (see the status of the resource).
 AUTH_LDAP_GLOBAL_OPTIONS = {}
-{% endif %}
 
 # Load LDAP BIND password from Kubernetes secret if define
 {% if ldap_password_secret -%}

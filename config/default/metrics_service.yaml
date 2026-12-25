@@ -13,6 +13,7 @@ spec:
     port: 8443
     protocol: TCP
     targetPort: 8443
+  # Only labels that the operator pod has. The selector of the Deployment is immutable, so the
+  # pod gets no new label; the Service takes the one that both already share.
   selector:
     control-plane: controller-manager
-    app.kubernetes.io/name: awx-operator

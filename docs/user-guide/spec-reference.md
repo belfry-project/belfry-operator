@@ -68,8 +68,8 @@ To see the text from the CRD on your cluster, run for example `kubectl explain a
 | `init_projects_container_image` | string | not set | Registry path to the init projects container to use | [deploying a specific version of awx](advanced-configuration/deploying-a-specific-version-of-awx.md) |
 | `ipv6_disabled` | boolean | `false` | Disable web container's nginx ipv6 listener | [disable ipv6](advanced-configuration/disable-ipv6.md) |
 | `kind` | string | `AWX` | Kind of the resource. Keep the default. |  |
-| `ldap_cacert_secret` | string | not set | (Deprecated) Secret where can be found the LDAP trusted Certificate Authority Bundle |  |
-| `ldap_password_secret` | string | not set | (Deprecated) Secret where can be found the LDAP bind password |  |
+| `ldap_cacert_secret` | string | not set | (Deprecated, not supported: Belfry has no LDAP; the field is accepted and ignored, the status says so) Secret where can be found the LDAP trusted Certificate Authority Bundle |  |
+| `ldap_password_secret` | string | not set | (Deprecated, not supported: Belfry has no LDAP; the field is accepted and ignored, the status says so) Secret where can be found the LDAP bind password |  |
 | `loadbalancer_class` | string | not set | Class of LoadBalancer to use | [network and tls configuration](network-and-tls-configuration.md) |
 | `loadbalancer_ip` | string | not set | Assign LoadBalancer IP address | [network and tls configuration](network-and-tls-configuration.md) |
 | `loadbalancer_port` | integer | `80` | Port to use for the loadbalancer | [network and tls configuration](network-and-tls-configuration.md) |
