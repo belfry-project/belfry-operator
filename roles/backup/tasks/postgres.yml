@@ -72,6 +72,13 @@
   register: result
   changed_when: "'Created partitions for' in result.stdout"
 
+- name: Put the database password in the management pod
+  include_tasks: pgpass.yml
+  vars:
+    _pgpass_user: "{{ awx_postgres_user }}"
+    _pgpass_password: "{{ awx_postgres_pass }}"
+  no_log: "{{ no_log }}"
+
 # The script is a template of the operator, not a variable: a custom resource
 # can set any variable (its spec is handed to the playbook as extra variables),
 # so the text of a command must not be one. Everything the resource or a Secret
