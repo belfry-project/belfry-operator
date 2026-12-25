@@ -200,7 +200,9 @@ data:
                 deny all;
             }
  
-            location {{ (ingress_path + '/static').replace('//', '/') }} {
+            # The location ends with a slash like the alias: without it a path such as
+            # /static../ is not cut at the slash and leaves the directory
+            location {{ (ingress_path + '/static/').replace('//', '/') }} {
                 alias /var/lib/awx/public/static/;
             }
 
