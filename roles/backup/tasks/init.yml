@@ -119,3 +119,9 @@
     command: >-
       mkdir -p {{ backup_dir | quote }}
   when: not finalizer_run | bool
+
+# From here on this run owns the directory: the backup removes it when it fails
+- name: Remember that this backup made its directory
+  set_fact:
+    _backup_dir_made: true
+  when: not finalizer_run | bool
