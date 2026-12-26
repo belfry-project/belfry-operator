@@ -10,24 +10,32 @@
         namespace: "{{ backup_pvc_namespace }}"
       register: this_backup
 
+    # The AWXBackup of a backup that is not complete (still running, or failed)
+    # has no backupDirectory and backupClaim in its status: there is nothing to restore from yet
     - name: Surface error to user
       block:
         - name: Set error message
           set_fact:
-            error_msg: "Cannot read the backup status variables for {{ backup_kind }} {{ backup_name  }}."
+            error_msg: >-
+              {% if this_backup['resources'] | length == 0 -%}
+              Cannot restore from {{ backup_kind }} {{ backup_name }}: it does not exist in namespace {{ backup_pvc_namespace }}.
+              {%- else -%}
+              Cannot restore from {{ backup_kind }} {{ backup_name }}: its status has no backupDirectory and backupClaim, so the
+              backup is not complete (it is still running, or it failed). Wait for the backup to complete, or make a new backup.
+              Check the status of the {{ backup_kind }} with kubectl describe.
+              {%- endif %}
 
         - name: Handle error
           import_tasks: error_handling.yml
 
-        - name: Fail early if pvc is defined but does not exist
+        - name: Fail early if there is no complete backup to restore from
           fail:
             msg: "{{ error_msg }}"
-      when:
-        - this_backup['resources'] | length == 0
-        - this_backup['resources'][0] is not defined
-        - this_backup['resources'][0]['status'] is not defined
-        - this_backup['resources'][0]['status']['backupClaim'] is not defined
-        - this_backup['resources'][0]['status']['backupDirectory'] is not defined
+      when: >-
+        this_backup['resources'] | length == 0
+        or this_backup['resources'][0]['status'] is not defined
+        or (this_backup['resources'][0]['status']['backupClaim'] | default('')) == ''
+        or (this_backup['resources'][0]['status']['backupDirectory'] | default('')) == ''
 
     - name: Set backup facts
       set_fact:
