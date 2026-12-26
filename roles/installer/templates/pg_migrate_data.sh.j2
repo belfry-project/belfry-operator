@@ -20,7 +20,7 @@ trap 'end_keepalive "$keepalive_file" "$keepalive_pid"' EXIT SIGINT SIGTERM
 echo keepalive_pid: $keepalive_pid
 set -e -o pipefail
 psql -c {{ ('GRANT postgres TO ' ~ grant_user) | quote }}
-PGPASSWORD="$PGPASSWORD_OLD" pg_dump \
+PGPASSWORD="$PGPASSWORD_OLD" PGSSLMODE={{ awx_old_postgres_sslmode | default('prefer') | string | quote }}{% if awx_old_postgres_sslmode | default('prefer') in ['verify-ca', 'verify-full'] %} PGSSLROOTCERT=/etc/pki/tls/certs/ca-bundle.crt{% endif %} pg_dump \
   -h {{ awx_old_postgres_host | string | quote }} \
   -U {{ awx_old_postgres_user | string | quote }} \
   -d {{ awx_old_postgres_database | string | quote }} \

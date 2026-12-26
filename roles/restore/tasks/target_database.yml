@@ -93,6 +93,7 @@
         _target_database: "{{ _restore_pg_data['database'] | b64decode }}"
         _target_port: "{{ _restore_pg_data['port'] | b64decode }}"
         _target_host: "{{ _restore_pg_data['host'] | b64decode }}"
+        _target_sslmode: "{{ _restore_pg_data['sslmode'] | default('prefer' | b64encode) | b64decode }}"
       no_log: "{{ no_log }}"
 
     - name: Set the identity of the database the restore writes to
@@ -104,6 +105,9 @@
       vars:
         _pgpass_user: "{{ _target_user }}"
         _pgpass_password: "{{ _target_pass }}"
+        _pgpass_sslmode: "{{ _target_sslmode }}"
+        _pgpass_ca_secret: "{{ (spec_overrides | default({})).bundle_cacert_secret | default('') }}"
+        _pgpass_ca_data: "{{ (((secrets | default({})).bundle_cacert_secret | default({})).data | default({}))['bundle-ca.crt'] | default('') }}"
       no_log: "{{ no_log }}"
 
     # AWX tables are main_* and conf_setting; django_migrations is Django's own
