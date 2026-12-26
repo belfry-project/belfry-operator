@@ -35,7 +35,7 @@
   # for data that is never templated.
   - name: Set the spec and the name of the backed up AWX resource as plain data
     vars:
-      _awx_object: "{{ _awx_object_file.content | b64decode | regex_replace('(^|\\s)!unsafe\\s+', '\\1') | from_yaml }}"
+      _awx_object: "{{ _awx_object_file.content | b64decode | regex_replace(_unsafe_tag_regex, '\\1', multiline=True) | from_yaml }}"
     set_fact:
       spec: "{{ _awx_object.spec }}"
       previous_deployment_name: "{{ _awx_object.previous_deployment_name }}"
