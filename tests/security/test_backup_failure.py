@@ -74,6 +74,31 @@ class FailedBackupTests(unittest.TestCase):
         self.assertIn('could not be removed', r.out)
         self.assertEqual(len(directories(r)), 1, 'the directory stays, and the message says so')
 
+    def final_message(self, r):
+        self.assertNotEqual(r.rc, 0)
+        return r.out.split('Fail with the error that stopped the backup')[1]
+
+    def test_a_full_volume_is_named(self):
+        r = backup({'SECTEST_MKDIR_FAIL': '1'})
+        message = self.final_message(r)
+        self.assertIn('Create directory for backup', message)
+        self.assertIn('No space left on device', message)
+
+    def test_the_output_of_a_hidden_task_stays_hidden(self):
+        r = backup({'SECTEST_CP_FAIL': 'content was s3cret-value'})
+        message = self.final_message(r)
+        self.assertIn('Its output is hidden', message)
+        self.assertNotIn('s3cret-value', message)
+
+    def test_the_status_of_a_backup_and_a_restore_keeps_the_message(self):
+        import yaml
+        for name in ('awxbackups', 'awxrestores'):
+            with open(os.path.join(harness.ROOT, 'config', 'crd', 'bases', 'awx.ansible.com_%s.yaml' % name)) as f:
+                crd = yaml.safe_load(f)
+            for version in crd['spec']['versions']:
+                status = version['schema']['openAPIV3Schema']['properties']['status']['properties']
+                self.assertIn('message', status['conditions']['items']['properties'], name)
+
     def test_a_failure_before_the_directory_exists_removes_nothing(self):
         r = backup(backup_pvc='missing', create_backup_pvc=False)
         self.assertNotEqual(r.rc, 0)

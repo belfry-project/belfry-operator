@@ -12,6 +12,8 @@ def main():
         local_path=dict(), content=dict(no_log=True), state=dict(default='to_pod')))
     sandbox = os.environ['SECTEST_SANDBOX']
     remote = sandbox + module.params['remote_path']
+    if os.environ.get('SECTEST_CP_FAIL'):
+        module.fail_json(msg='Failed to copy: ' + os.environ['SECTEST_CP_FAIL'])
     if module.params['state'] == 'from_pod':
         shutil.copyfile(remote, module.params['local_path'])
     else:

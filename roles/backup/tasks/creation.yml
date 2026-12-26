@@ -101,9 +101,21 @@
   # this run made (and no other) is removed, and the error stays the first
   # error: a clean-up that fails is only mentioned
   rescue:
+  # The message goes into the status of the AWXBackup. A command that fails in the management pod has no msg, only an error output.
   - name: Keep the error that stopped the backup
     set_fact:
-      _backup_first_error: "{{ ansible_failed_result.msg | default('The backup failed.') }}"
+      _backup_first_error: >-
+        {%- set _failed_task = ansible_failed_task | default({}) -%}
+        {%- set _result = ansible_failed_result | default({}) -%}
+        {%- if _failed_task.no_log | default(none, true) not in [none, false] -%}
+        The task "{{ _failed_task.name | default('') }}" failed. Its output is hidden, because it can hold a secret (no_log).
+        {%- elif _result.msg | default('', true) | string | trim | length > 0 and _result.stderr | default('', true) | trim | length == 0 -%}
+        {{ _result.msg }}
+        {%- elif _result.stderr | default('', true) | trim | length > 0 -%}
+        The task "{{ _failed_task.name | default('') }}" failed: {{ (_result.stderr | trim).splitlines()[-1][:300] }}
+        {%- else -%}
+        The backup failed at the task "{{ _failed_task.name | default('') }}".
+        {%- endif -%}
 
   - name: Remove the unfinished directory of this backup
     when:

@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+# mkdir of the management pod: the real one, unless the test wants the directory of a backup to fail
+import os
+import sys
+
+if os.environ.get('SECTEST_MKDIR_FAIL') and any('tower-openshift-backup-' in a for a in sys.argv[1:]):
+    sys.stderr.write("mkdir: cannot create directory '%s': No space left on device\n" % sys.argv[-1])
+    sys.exit(1)
+os.execv('/bin/mkdir', ['mkdir'] + sys.argv[1:])
