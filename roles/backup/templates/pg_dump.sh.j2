@@ -18,6 +18,7 @@ keepalive_pid=$!
 trap 'end_keepalive "$keepalive_file" "$keepalive_pid"' EXIT SIGINT SIGTERM
 echo keepalive_pid: $keepalive_pid
 export PGPASSFILE=/tmp/.pgpass-belfry
+export PGSERVICEFILE=/tmp/.pgpass-belfry.service PGSERVICE=belfry PGCONNECT_TIMEOUT=10
 set -e -o pipefail
 pg_dump --clean --create \
   -h {{ resolvable_db_host | string | quote }} \

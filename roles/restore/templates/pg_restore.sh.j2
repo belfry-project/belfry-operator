@@ -23,8 +23,15 @@ function end_keepalive {
   exit $rc
 }
 keepalive_file="$(mktemp)"
+export PGSERVICEFILE=/tmp/.pgpass-belfry.service PGSERVICE=belfry PGCONNECT_TIMEOUT=10
+tries=0
 until pg_isready -h {{ host }} -p {{ port }} &> /dev/null
 do
+    tries=$((tries + 1))
+    if [ "$tries" -ge {{ _pg_ready_tries | default(150) | int }} ]; then
+        echo "psql: error: PostgreSQL does not answer at {{ host }}:{{ port }} (waited 5 minutes), the restore was stopped" >&2
+        exit 1
+    fi
     echo "Waiting until Postgres is accepting connections..."
     sleep 2
 done
@@ -36,6 +43,7 @@ keepalive_pid=$!
 trap 'end_keepalive "$keepalive_file" "$keepalive_pid"' EXIT SIGINT SIGTERM
 echo keepalive_pid: $keepalive_pid
 export PGPASSFILE=/tmp/.pgpass-belfry
+export PGSERVICEFILE=/tmp/.pgpass-belfry.service PGSERVICE=belfry PGCONNECT_TIMEOUT=10
 set -e -o pipefail
 {% if restore_recreate_db | bool %}
 psql -v ON_ERROR_STOP=1 -U {{ user }} -h {{ host }} -d postgres -p {{ port }} -c {{ ('DROP DATABASE IF EXISTS "' ~ (awx_postgres_database | string | replace('"', '""')) ~ '" WITH (FORCE);') | quote }} ;

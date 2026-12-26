@@ -26,3 +26,22 @@
     pod: "{{ ansible_operator_meta.name }}-db-management"
     container: "{{ ansible_operator_meta.name }}-db-management"
     command: chmod 600 /tmp/.pgpass-belfry
+
+# libpq settings for every command that talks to the database from the management pod: a connection
+# that gets no answer ends (connect_timeout), and a connection that is broken or silent for a minute
+# ends too (keepalives, tcp_user_timeout). There is no limit on the whole command: a large, healthy
+# backup or restore may run as long as it needs.
+- name: Write the connection settings in the management pod
+  k8s_cp:
+    namespace: "{{ backup_pvc_namespace }}"
+    pod: "{{ ansible_operator_meta.name }}-db-management"
+    container: "{{ ansible_operator_meta.name }}-db-management"
+    remote_path: /tmp/.pgpass-belfry.service
+    content: |
+      [belfry]
+      connect_timeout=10
+      keepalives=1
+      keepalives_idle=30
+      keepalives_interval=10
+      keepalives_count=3
+      tcp_user_timeout=60000

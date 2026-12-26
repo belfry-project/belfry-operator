@@ -17,6 +17,8 @@ with open(os.path.join(root, 'calls.log'), 'a') as log:
     log.write(json.dumps({'tool': name, 'argv': sys.argv[1:], 'PGPASSWORD': os.environ.get('PGPASSWORD'),
                           'PGPASSFILE': passfile, 'passfile_text': passfile_text, 'passfile_mode': passfile_mode}) + '\n')
 joined = ' '.join(sys.argv[1:])
+if name == 'pg_isready' and os.environ.get('SECTEST_PGISREADY_FAIL'):
+    sys.exit(2)
 if name == 'psql':
     if 'server_version_num' in joined:
         print(os.environ.get('SECTEST_PGVERSION', '180000'))
