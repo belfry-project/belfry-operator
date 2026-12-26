@@ -9,8 +9,10 @@
 
 - name: Fail if postgres configuration secret status does not exist
   fail:
-    msg: "The postgresConfigurationSecret status is not set on the AWX object yet or the secret has been deleted."
-  when: not pg_config | default([]) | length
+    msg: >-
+      The postgresConfigurationSecret status is not set on the AWX object yet or the secret
+      {{ this_awx['resources'][0]['status']['postgresConfigurationSecret'] | default('') }} has been deleted.
+  when: pg_config.resources | default([]) | length == 0
 
 - name: Store Database Configuration
   set_fact:
