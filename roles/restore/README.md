@@ -158,6 +158,18 @@ The operator restores with `pg_restore` 18. That version sends `SET transaction_
 
 The task that restores the database hides its output, because it holds the password (`no_log`). When it fails, the `Failure` condition of the AWXRestore holds the exit code and the last lines of the error output, cut to 300 characters each and with the password replaced. Set `no_log: false` on the AWXRestore for the complete output (it then also shows the password in the operator log).
 
+### While an AWX resource waits for a restore
+
+An AWX resource does not start (and does not change) while an AWXRestore for the same instance (`deployment_name`) is not complete, so it never starts on a half restored database. This holds for a restore that is still running and for one that has failed. The status of the AWX resource (`status.waitingForRestore`) and the operator log name the AWXRestore it waits for. To end the wait for a failed AWXRestore, fix the cause and let it run again, or delete the failed AWXRestore: the AWX resource then goes on.
+
+### Restoring from a backup that is not complete
+
+An AWXBackup that is still running or has failed has no `backupDirectory` and `backupClaim` in its status. A restore from it stops at once with a message that says so (or that the AWXBackup does not exist). Wait for the backup, or make a new one.
+
+### Secrets and migrations
+
+The Secrets of a backup are restored byte for byte, also a value with a line break at the end, leading spaces or a carriage return. After the database was restored, the finished migration Jobs of the instance (named `<name>-migration-<hash>`, labelled for that instance) are removed, so the operator runs the migration again on the restored database; a Job that still runs and the Jobs of other instances are left alone.
+
 Variable to define Pull policy.You can pass other options like `Always`, `always`, `Never`, `never`, `IfNotPresent`, `ifnotpresent`.
 
 ```
