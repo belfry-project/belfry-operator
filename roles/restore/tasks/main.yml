@@ -93,6 +93,10 @@
 
   - include_tasks: cleanup.yml
 
+  rescue:
+  - name: Clean up after the failed restore
+    include_tasks: after_failure.yml
+
   # The NetworkPolicy of the management pod lives as long as one run, also
   # when it fails
   always:
