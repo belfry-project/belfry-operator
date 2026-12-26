@@ -12,3 +12,15 @@
       backupClaim: "{{ backup_pvc }}"
       backupPostgres: "{{ not postgres_skip_data | bool or awx_postgres_type == 'managed' }}"
   when: backup_complete
+
+- name: Update CR Backup warnings
+  operator_sdk.util.k8s_status:
+    api_version: '{{ api_version }}'
+    kind: "{{ kind }}"
+    name: "{{ ansible_operator_meta.name }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+    status:
+      backupWarnings: "{{ _backup_warnings }}"
+  when:
+    - backup_complete
+    - _backup_warnings | default([]) | length > 0
