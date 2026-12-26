@@ -90,6 +90,9 @@
   vars:
     _pgpass_user: "{{ awx_postgres_user }}"
     _pgpass_password: "{{ awx_postgres_pass }}"
+    _pgpass_sslmode: "{{ awx_postgres_sslmode | default('prefer') }}"
+    # from the AWX resource itself: awx_spec is only set after the dump of the database
+    _pgpass_ca_secret: "{{ this_awx['resources'][0]['spec']['bundle_cacert_secret'] | default('', true) }}"
   no_log: "{{ no_log }}"
 
 # The script is a template of the operator, not a variable: a custom resource

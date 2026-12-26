@@ -11,6 +11,7 @@
     awx_old_postgres_database: "{{ old_pg_config['resources'][0]['data']['database'] | b64decode }}"
     awx_old_postgres_port: "{{ old_pg_config['resources'][0]['data']['port'] | b64decode }}"
     awx_old_postgres_host: "{{ old_pg_config['resources'][0]['data']['host'] | b64decode }}"
+    awx_old_postgres_sslmode: "{{ old_pg_config['resources'][0]['data']['sslmode'] | default('prefer' | b64encode) | b64decode }}"
   no_log: "{{ no_log }}"
 
 - name: Set Default label selector for custom resource generated postgres
@@ -32,8 +33,10 @@
   set_fact:
     postgres_pod_name: "{{ postgres_pod['resources'][0]['metadata']['name'] }}"
 
-- name: Scale down Deployment for migration
-  include_tasks: scale_down_deployment.yml
+- name: Refuse a sslmode of the old database that is not a sslmode
+  fail:
+    msg: The sslmode in the old database configuration Secret is not one of disable, allow, prefer, require, verify-ca and verify-full.
+  when: awx_old_postgres_sslmode not in ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']
 
 - name: Refuse a pg_dump_suffix that is not a list of plain pg_dump options
   when: >-
@@ -45,6 +48,10 @@
       (a part of a word may be put in single or double quotes), for example
       "--exclude-table-data 'main_jobevent*' --no-comments". It holds a character that a shell treats in a special way
       (; & | $ ` ( ) < > \ a quote that is not closed, or a line break), so the migration was not started.
+
+# Only after the checks above: a migration that is refused must leave web and task running
+- name: Scale down Deployment for migration
+  include_tasks: scale_down_deployment.yml
 
 # The script is a template of the operator, not a variable: a custom resource can
 # set any variable, so the text of a command must not be one

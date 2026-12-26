@@ -28,6 +28,9 @@
   vars:
     _pgpass_user: "{{ awx_postgres_user }}"
     _pgpass_password: "{{ awx_postgres_pass }}"
+    _pgpass_sslmode: "{{ awx_postgres_sslmode | default('prefer') }}"
+    _pgpass_ca_secret: "{{ (spec_overrides | default({})).bundle_cacert_secret | default('') }}"
+    _pgpass_ca_data: "{{ (((secrets | default({})).bundle_cacert_secret | default({})).data | default({}))['bundle-ca.crt'] | default('') }}"
   no_log: "{{ no_log }}"
 
 # force_drop_db drops the database and creates it again, which needs CREATEDB

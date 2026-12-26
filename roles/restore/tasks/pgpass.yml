@@ -4,6 +4,11 @@
 # of an exec call: the command line is part of the URL of the call, which API
 # server audit logs, proxies and load balancers record. Needs _pgpass_user and
 # _pgpass_password. The file is in the container only; it goes with the pod.
+#
+# The connection uses the sslmode of the database Secret (_pgpass_sslmode, "prefer" when the Secret has none) and, for
+# verify-ca and verify-full, the certificate authorities that the application uses: those of the image of the management
+# pod and the ones of bundle_cacert_secret (_pgpass_ca_secret is its name, _pgpass_ca_data is the same data as in the
+# backup, base64, used when the name is empty).
 - name: Write the password file in the management pod
   k8s_cp:
     namespace: "{{ backup_pvc_namespace }}"
@@ -27,6 +32,55 @@
     container: "{{ ansible_operator_meta.name }}-db-management"
     command: chmod 600 /tmp/.pgpass-belfry
 
+- name: Check the sslmode of the database
+  fail:
+    msg: >-
+      The sslmode in the database configuration Secret is not one of disable, allow, prefer, require, verify-ca and verify-full.
+  when: (_pgpass_sslmode | default('prefer')) not in ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']
+
+# The same trust as the application: its certificate authorities are those of its image plus bundle-ca.crt of
+# bundle_cacert_secret. The management pod has its own image, so the file is made here, only when the certificate is checked.
+- name: Look up the certificate authorities of bundle_cacert_secret
+  when:
+    - (_pgpass_sslmode | default('prefer')) in ['verify-ca', 'verify-full']
+    - (_pgpass_ca_secret | default('')) != ''
+  kubernetes.core.k8s_info:
+    kind: Secret
+    namespace: '{{ ansible_operator_meta.namespace }}'
+    name: '{{ _pgpass_ca_secret }}'
+  register: _pgpass_ca_found
+  no_log: "{{ no_log }}"
+
+- name: Write the certificate authorities for the database connection
+  when: (_pgpass_sslmode | default('prefer')) in ['verify-ca', 'verify-full']
+  vars:
+    _extra: >-
+      {{ (_pgpass_ca_found.resources | default([]))[0]['data']['bundle-ca.crt'] | default('')
+         if (_pgpass_ca_found.resources | default([]) | length > 0)
+         else (_pgpass_ca_data | default('')) }}
+  block:
+    - name: Write the extra certificate authorities in the management pod
+      k8s_cp:
+        namespace: "{{ backup_pvc_namespace }}"
+        pod: "{{ ansible_operator_meta.name }}-db-management"
+        container: "{{ ansible_operator_meta.name }}-db-management"
+        remote_path: /tmp/.pgpass-belfry-ca-extra.pem
+        content: "{{ _extra | b64decode }}"
+      when: _extra | length > 0
+      no_log: "{{ no_log }}"
+
+    - name: Put the certificate authorities of the image and of the Secret in one file
+      k8s_exec:
+        namespace: "{{ backup_pvc_namespace }}"
+        pod: "{{ ansible_operator_meta.name }}-db-management"
+        container: "{{ ansible_operator_meta.name }}-db-management"
+        command: sh -c {{ _combine_script | quote }}
+      vars:
+        _combine_script: >-
+          for f in /etc/pki/tls/certs/ca-bundle.crt /tmp/.pgpass-belfry-ca-extra.pem; do
+          if [ -r $f ]; then cat $f; echo; fi; done > /tmp/.pgpass-belfry-ca.pem
+      changed_when: false
+
 # libpq settings for every command that talks to the database from the management pod: a connection
 # that gets no answer ends (connect_timeout), and a connection that is broken or silent for a minute
 # ends too (keepalives, tcp_user_timeout). There is no limit on the whole command: a large, healthy
@@ -39,6 +93,10 @@
     remote_path: /tmp/.pgpass-belfry.service
     content: |
       [belfry]
+      sslmode={{ _pgpass_sslmode | default('prefer') }}
+      {% if (_pgpass_sslmode | default('prefer')) in ['verify-ca', 'verify-full'] %}
+      sslrootcert=/tmp/.pgpass-belfry-ca.pem
+      {% endif %}
       connect_timeout=10
       keepalives=1
       keepalives_idle=30

@@ -54,7 +54,7 @@ type: Opaque
 !!! note
     `target_session_attrs` is only useful for clustered external databases. Of the allowed values, only `read-write` and `primary` make sense for Belfry, as you want to connect to a database node that offers write support.
 
-    Backup and restore connect with `pg_dump` and `pg_restore` using the host, port, database, username and password from the secret. They do not use `sslmode` or `target_session_attrs`.
+    Backup and restore connect with `pg_dump` and `pg_restore` using the host, port, database, username and password from the secret. They use the `sslmode` of the secret too; for `verify-ca` and `verify-full` they trust the certificate authorities of the management pod image and of `bundle_cacert_secret`, as the application does. They do not use `target_session_attrs`.
 
 Once the secret is created, you can specify it on your spec:
 

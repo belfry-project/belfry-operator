@@ -29,7 +29,7 @@ until pg_isready -h {{ host }} -p {{ port }} &> /dev/null
 do
     tries=$((tries + 1))
     if [ "$tries" -ge {{ _pg_ready_tries | default(150) | int }} ]; then
-        echo "psql: error: PostgreSQL does not answer at {{ host }}:{{ port }} (waited 5 minutes), the restore was stopped" >&2
+        echo "psql: error: PostgreSQL does not answer at "{{ host }}":"{{ port }}" (waited 5 minutes), the restore was stopped" >&2
         exit 1
     fi
     echo "Waiting until Postgres is accepting connections..."
