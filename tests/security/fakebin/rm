@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+# rm of the management pod: the real one, unless the test wants the removal of a backup directory to fail
+import os
+import sys
+
+if os.environ.get('SECTEST_RM_FAIL') and any('tower-openshift-backup-' in a for a in sys.argv[1:]):
+    sys.stderr.write('rm: cannot remove: Permission denied\n')
+    sys.exit(1)
+os.execv('/bin/rm', ['rm'] + sys.argv[1:])
