@@ -139,3 +139,18 @@ License
 -------
 
 MIT
+
+When the backup fails
+---------------------
+
+A backup that fails removes the directory it made on the backup volume (only that one) and says so. The `Failure` condition of the AWXBackup holds the exit code and the last lines of the error output of `pg_dump`, with the password replaced. If the directory cannot be removed, the message says so; the error that stopped the backup is always the one shown.
+
+Image pull secrets
+------------------
+
+The Secrets named in `image_pull_secrets` (and `image_pull_secret`) of the AWX resource are part of the backup. A Secret that does not exist is a warning in the operator log and in `status.backupWarnings`; the backup goes on without it.
+
+No task pod
+-----------
+
+`precreate_partition_hours` needs a running task pod. When none runs (the instance is stopped, or crashes), the backup goes on without precreating the partitions.
