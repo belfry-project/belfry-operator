@@ -163,3 +163,8 @@ spec:
               backupPostgres:
                 description: Backup PostgreSQL data
                 type: boolean
+              backupWarnings:
+                description: Things that did not stop the backup but are not in it, for example an image pull secret that does not exist
+                type: array
+                items:
+                  type: string
