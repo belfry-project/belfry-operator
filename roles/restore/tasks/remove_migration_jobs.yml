@@ -1,0 +1,44 @@
+---
+# The migration Job of an instance is named after its image and database, and
+# the installer does not run it again while a finished Job of that name exists.
+# After a restore into an instance that already ran, that Job is still there
+# although the database now holds the (maybe older) schema of the backup, so
+# nothing would migrate it. Remove the finished migration Jobs of this instance:
+# the installer then creates the Job again, which migrates whatever is pending.
+# Never a Job that still runs, and never a Job of another instance (the label
+# names this instance, the name starts with its name).
+- name: Look up the Jobs of this instance
+  kubernetes.core.k8s_info:
+    api_version: batch/v1
+    kind: Job
+    namespace: "{{ ansible_operator_meta.namespace }}"
+    label_selectors:
+      - "app.kubernetes.io/part-of={{ deployment_name }}"
+      - "app.kubernetes.io/managed-by={{ deployment_type }}-operator"
+  register: _instance_jobs
+
+- name: Find the finished migration Jobs of this instance
+  set_fact:
+    _finished_migration_jobs: >-
+      {%- set names = [] -%}
+      {%- set pattern = '^' ~ (deployment_name[:42] | regex_escape) ~ '-migration-[0-9a-f]{10}$' -%}
+      {%- for job in _instance_jobs.resources | default([]) -%}
+      {%- set state = job.status | default({}) -%}
+      {%- set failed = state.conditions | default([]) | selectattr('type', 'equalto', 'Failed') | selectattr('status', 'in', ['True', true]) | list -%}
+      {%- if job.metadata.name is match(pattern) and job.metadata.deletionTimestamp is not defined
+             and (state.active | default(0) | int) == 0 and ((state.succeeded | default(0) | int) > 0 or failed | length > 0) -%}
+      {%- set _ = names.append(job.metadata.name) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ names | to_json }}
+
+- name: Remove the finished migration Jobs of this instance
+  kubernetes.core.k8s:
+    api_version: batch/v1
+    kind: Job
+    namespace: "{{ ansible_operator_meta.namespace }}"
+    name: "{{ item }}"
+    state: absent
+    delete_options:
+      propagationPolicy: Background
+  loop: "{{ _finished_migration_jobs | from_json }}"
