@@ -82,6 +82,11 @@
       - include_tasks: postgres.yml
         when: not postgres_skip_data | bool or awx_postgres_type == 'managed'
 
+  # The database now holds the schema of the backup: let the installer migrate it
+  - name: Remove the finished migration Jobs of the instance
+    include_tasks: remove_migration_jobs.yml
+    when: not postgres_skip_data | bool or awx_postgres_type == 'managed'
+
   - name: Set flag signifying this restore was successful
     set_fact:
       tower_restore_complete: True
