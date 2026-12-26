@@ -1,0 +1,110 @@
+---
+# A restore of this instance deploys the AWX resource and only then restores the
+# database: wait for it. Stop waiting when the AWX resource this run is for has
+# been deleted, also when a resource of the same name took its place. The
+# operator starts no second run for a name while one is running, so a run of a
+# deleted instance that waits for the restore of the new one would block it.
+#
+# An AWXRestore that failed is waited for like one that is still running: the
+# instance must not start on a half restored database. The wait ends when the
+# restore completes, or when the failed AWXRestore is deleted. The status of the
+# AWX resource and the log say which AWXRestore is waited for and how to end the wait.
+- name: Look up the AWXRestores of this instance
+  kubernetes.core.k8s_info:
+    api_version: "{{ api_version }}"
+    kind: "{{ deployment_type }}restore"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+  register: _restore_lookup
+  ignore_errors: yes
+  changed_when: false
+
+# The restores of this instance that have not completed yet.
+# AWXRestores of other instances, and no restore at all, do not hold it.
+- name: Work out which AWXRestores this instance waits for
+  set_fact:
+    _restores_waited_for: >-
+      {{ _restore_lookup.resources | default([])
+         | selectattr('spec.deployment_name', 'equalto', ansible_operator_meta.name)
+         | rejectattr('status.restoreComplete', 'defined') | list }}
+
+- name: Say which AWXRestore this instance waits for
+  when: _restores_waited_for | length > 0
+  block:
+    - name: Set the message about the restore
+      set_fact:
+        _waiting_for_restore_message: >-
+          Waiting for AWXRestore {{ (_restore_states | from_json) | join(', ') }} to complete before this instance starts: the instance
+          does not start on a half restored database.
+          {{ 'Fix the cause of the failure (see the status of the AWXRestore) or delete the failed AWXRestore: deleting it ends the wait.'
+             if (_restore_states | from_json) | select('search', 'failed') | list | length > 0
+             else 'If the AWXRestore fails, deleting the failed AWXRestore ends the wait.' }}
+      vars:
+        _restore_states: >-
+          {%- set states = [] -%}
+          {%- for r in _restores_waited_for -%}
+          {%- set failed = (r.status | default({})).conditions | default([]) | selectattr('type', 'equalto', 'Failure')
+                           | selectattr('status', 'in', ['True', true]) | list | length > 0 -%}
+          {%- set _ = states.append(r.metadata.name ~ (' (failed)' if failed else ' (not complete)')) -%}
+          {%- endfor -%}
+          {{ states | to_json }}
+
+    - name: Show the message in the log
+      debug:
+        msg: "{{ _waiting_for_restore_message }}"
+
+    - name: Show the message in the status of the AWX resource
+      operator_sdk.util.k8s_status:
+        api_version: '{{ api_version }}'
+        kind: "{{ kind }}"
+        name: "{{ ansible_operator_meta.name }}"
+        namespace: "{{ ansible_operator_meta.namespace }}"
+        status:
+          waitingForRestore: "{{ _waiting_for_restore_message | trim }}"
+
+- name: Wait for {{ deployment_type }}restore to complete
+  kubernetes.core.k8s_info:
+    api_version: "{{ api_version }}"
+    kind: "{{ deployment_type }}restore"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+  register: restore_status_check
+  vars:
+    _pending_restores: >-
+      {{ restore_status_check.resources | default([])
+         | selectattr('spec.deployment_name', 'equalto', ansible_operator_meta.name)
+         | rejectattr('status.restoreComplete', 'defined') | list }}
+  until: _pending_restores | length == 0 or (restore_status_check is succeeded and _run_resource_gone | bool)
+  delay: "{{ _restore_wait_delay | default(10) }}"
+  retries: "{{ _restore_wait_retries | default(8640) }}"
+  ignore_errors: yes
+  changed_when: false
+
+- name: Stop when the AWX resource of this run no longer exists
+  include_tasks: check_run_current.yml
+
+- name: Say that the wait for the restore is over
+  operator_sdk.util.k8s_status:
+    api_version: '{{ api_version }}'
+    kind: "{{ kind }}"
+    name: "{{ ansible_operator_meta.name }}"
+    namespace: "{{ ansible_operator_meta.namespace }}"
+    status:
+      waitingForRestore: ""
+  when:
+    - _waiting_for_restore_message is defined
+    - restore_status_check is succeeded
+    - >-
+      restore_status_check.resources | default([])
+      | selectattr('spec.deployment_name', 'equalto', ansible_operator_meta.name)
+      | rejectattr('status.restoreComplete', 'defined') | list | length == 0
+
+- name: Do not continue while the restore is not complete
+  fail:
+    msg: >-
+      The AWXRestore {{ _restores_waited_for | default([]) | map(attribute='metadata.name') | join(', ') }} of
+      {{ ansible_operator_meta.name }} is not complete yet, or its status could not be read. If an AWXRestore has failed,
+      delete the failed AWXRestore to end the wait. Trying again.
+  when: >-
+    restore_status_check is failed or
+    restore_status_check.resources | default([])
+    | selectattr('spec.deployment_name', 'equalto', ansible_operator_meta.name)
+    | rejectattr('status.restoreComplete', 'defined') | list | length > 0

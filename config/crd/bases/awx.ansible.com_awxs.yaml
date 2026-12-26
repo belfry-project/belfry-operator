@@ -2068,6 +2068,9 @@ spec:
               adminUser:
                 description: Admin user of the deployed instance
                 type: string
+              waitingForRestore:
+                description: Set while the instance waits for an AWXRestore that is not complete; names it and says how to end the wait
+                type: string
               adminPasswordSecret:
                 description: Admin password secret name of the deployed instance
                 type: string
