@@ -14,7 +14,9 @@ def main():
         delete_options=dict(type='dict')))
     if os.environ.get('SECTEST_SANDBOX'):
         with open(os.path.join(os.environ['SECTEST_SANDBOX'], 'k8s_calls.log'), 'a') as log:
-            log.write(json.dumps({'kind': module.params['kind'], 'name': module.params['name'], 'state': module.params['state'],
+            definition = module.params['definition'] if isinstance(module.params['definition'], dict) else {}
+            log.write(json.dumps({'kind': module.params['kind'] or definition.get('kind'),
+                                  'name': module.params['name'] or definition.get('metadata', {}).get('name'), 'state': module.params['state'],
                                   'delete_options': module.params['delete_options']}) + '\n')
     module.exit_json(changed=False, result={})
 

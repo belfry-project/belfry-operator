@@ -124,6 +124,13 @@
     restore_idled_instance: >-
       {{ awx_postgres_type == 'unmanaged' and (_existing_awx.resources | default([]) | length > 0) }}
 
+# An instance that was idle before this restore (by hand, or by a restore that failed
+# halfway) is left idle when this restore fails
+- name: Remember whether the instance was idle before
+  set_fact:
+    _instance_was_idle: >-
+      {{ (_existing_awx.resources | default([]) | length > 0) and (_existing_awx.resources[0].spec.idle_deployment | default(false) | bool) }}
+
 - name: Check for presence of AWX Deployment
   kubernetes.core.k8s_info:
     api_version: apps/v1
@@ -230,6 +237,11 @@
       when:
         - restore_recreate_db | bool
         - awx_postgres_type == 'managed'
+
+    # From here on the database may be changed: a failure after this point leaves the instance idle (main.yml)
+    - name: Remember that the database may be changed
+      set_fact:
+        _restore_db_touched: true
 
     - name: Restore Postgres database
       kubernetes.core.k8s_exec:

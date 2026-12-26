@@ -1,0 +1,74 @@
+---
+# Runs when the restore failed (rescue of main.yml). The instance that the restore
+# idled (spec.idle_deployment) is let run again only when the database was not
+# changed yet: it still has the data it had. When the restore failed after it
+# started to change the database, the database may be half restored, so the
+# instance stays idle: the status of the AWXRestore says so and what to do. The
+# failure is raised again at the end, so the restore is tried again as before.
+- name: Keep the error that stopped the restore
+  set_fact:
+    _restore_first_error: "{{ ansible_failed_result.msg | default('The restore failed.') }}"
+
+# The database counts as changed when this try changed it, or an earlier try of this
+# restore did (it recorded status.restoreDatabase before it wrote to it)
+- name: Find out whether the database was changed
+  set_fact:
+    _db_changed: >-
+      {{ (_restore_db_touched | default(false) | bool)
+         or (this_restore['resources'][0]['status']['restoreDatabase'] | default('')) != '' }}
+
+- name: Let the instance run again, the database was not changed
+  when:
+    - restore_idled_instance | bool
+    - not (_instance_was_idle | default(false) | bool)
+    - not (_db_changed | bool)
+  block:
+    - name: Remove idle_deployment from the AWX resource
+      k8s:
+        state: patched
+        definition:
+          apiVersion: '{{ api_version }}'
+          kind: AWX
+          metadata:
+            name: '{{ deployment_name }}'
+            namespace: '{{ ansible_operator_meta.namespace }}'
+          spec:
+            idle_deployment: null
+      ignore_errors: true
+
+    - name: Say that the instance runs again
+      debug:
+        msg: >-
+          The restore failed before it changed the database, so the instance {{ deployment_name }} is not idle any more
+          and runs with the data it had.
+
+- name: Leave the instance idle, the database may be half restored
+  when:
+    - restore_idled_instance | bool
+    - _db_changed | bool
+  block:
+    - name: Set the message
+      set_fact:
+        _instance_idle_message: >-
+          The restore failed after it started to change the database, so the database may be half restored and the instance
+          {{ deployment_name }} stays idle (spec.idle_deployment is true). Fix the cause and let the restore run again (it is tried
+          again by itself), or restore a backup in another way; when the database is good again, set idle_deployment to false
+          in the AWX resource {{ deployment_name }}.
+
+    - name: Say it in the log
+      debug:
+        msg: "{{ _instance_idle_message }}"
+
+    - name: Say it in the status of the AWXRestore
+      operator_sdk.util.k8s_status:
+        api_version: '{{ api_version }}'
+        kind: "{{ kind }}"
+        name: "{{ ansible_operator_meta.name }}"
+        namespace: "{{ ansible_operator_meta.namespace }}"
+        status:
+          instanceIdle: "{{ _instance_idle_message | trim }}"
+      ignore_errors: true
+
+- name: Fail with the error that stopped the restore
+  fail:
+    msg: "{{ _restore_first_error }}"
