@@ -20,3 +20,8 @@ restore_target_id: ''
 restore_target_populated: false
 restore_target_own_retry: false
 restore_idled_instance: false
+
+# The YAML tag !unsafe that older versions of Ansible write before a string: at the start of a
+# line, or after "- ", "key: ", "[", "{" or ", ". Text inside a value, such as "do not use !unsafe
+# flags", is not a tag and is kept; only the tag is removed.
+_unsafe_tag_regex: '(^[ \t]*|(?<=[:\-?,])[ \t]+|(?<=[\[{]))!unsafe[ \t]+'
