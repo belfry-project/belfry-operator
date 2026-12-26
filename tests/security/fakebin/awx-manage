@@ -1,0 +1,3 @@
+#!/bin/sh
+# awx-manage of the task pod
+echo "Created partitions for $*"

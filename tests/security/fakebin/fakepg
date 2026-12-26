@@ -30,6 +30,9 @@ elif name == 'pg_dump':
         sys.stdout.flush()
     except BrokenPipeError:
         pass
+if name == 'pg_dump' and os.environ.get('SECTEST_PGDUMP_FAIL'):
+    sys.stderr.write(os.environ['SECTEST_PGDUMP_FAIL'] + '\n')
+    sys.exit(1)
 if name in ('pg_restore', 'psql') and not sys.stdin.isatty():
     sys.stdin.read()
 sys.exit(0)
