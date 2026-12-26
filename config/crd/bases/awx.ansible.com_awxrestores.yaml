@@ -173,6 +173,9 @@ spec:
               restoreComplete:
                 description: Restore process complete
                 type: boolean
+              instanceIdle:
+                description: Set when a failed restore left the instance idle, because the database may be half restored; says what to do
+                type: string
               restorePostgres:
                 description: Restore PostgreSQL data
                 type: boolean
