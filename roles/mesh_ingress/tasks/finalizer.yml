@@ -11,11 +11,16 @@
     field_selectors:
       - status.phase=Running
   register: awx_task_pod
+  # The task pod may be restarting: look for it for a limited time (one minute), not for ever
+  until: awx_task_pod.resources | default([]) | rejectattr('metadata.deletionTimestamp', 'defined') | list | length > 0
+  retries: "{{ _mesh_finalizer_pod_retries | default(12) }}"
+  delay: "{{ _mesh_finalizer_pod_delay | default(5) }}"
+  ignore_errors: true
 
 - name: Set the resource pod as a variable.
   set_fact:
     awx_task_pod: >-
-      {{ awx_task_pod['resources']
+      {{ awx_task_pod['resources'] | default([])
          | rejectattr('metadata.deletionTimestamp', 'defined')
          | sort(attribute='metadata.creationTimestamp')
          | first | default({}) }}
@@ -24,7 +29,19 @@
   set_fact:
     awx_task_pod_name: "{{ awx_task_pod['metadata']['name'] | default('') }}"
 
+# Without a task pod the instance record of the mesh ingress stays in AWX. The
+# AWXMeshIngress is deleted anyway: a delete that waits for a task pod that may
+# never run would hang for ever.
+- name: Say that the instance record stays
+  debug:
+    msg: >-
+      Warning: no task pod of {{ deployment_name }} is running, so the mesh ingress {{ ansible_operator_meta.name }} was not
+      deprovisioned in AWX and its instance record stays. The AWXMeshIngress is deleted anyway. To remove the record, run in a
+      task pod when one runs: awx-manage deprovision_instance --hostname {{ ansible_operator_meta.name | quote }}
+  when: awx_task_pod_name == ''
+
 - name: Deprovision mesh ingress instance in AWX
+  when: awx_task_pod_name != ''
   kubernetes.core.k8s_exec:
     namespace: "{{ ansible_operator_meta.namespace }}"
     pod: "{{ awx_task_pod_name }}"

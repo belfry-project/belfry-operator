@@ -12,6 +12,8 @@ from ansible.module_utils.basic import AnsibleModule
 def main():
     module = AnsibleModule(argument_spec=dict(
         namespace=dict(), pod=dict(), container=dict(), command=dict(required=True)))
+    if not module.params['pod']:
+        module.fail_json(msg='the name of the pod is empty')  # the real module fails on it too
     sandbox = os.environ['SECTEST_SANDBOX']
     argv = shlex.split(module.params['command'])
     argv = [a.replace('/backups', sandbox + '/backups').replace('/tmp/.pgpass', sandbox + '/tmp/.pgpass') for a in argv]
