@@ -46,7 +46,7 @@
         pod: "{{ ansible_operator_meta.name }}-db-management"
         container: "{{ ansible_operator_meta.name }}-db-management"
         command: >-
-          env PGPASSFILE=/tmp/.pgpass-belfry
+          env PGPASSFILE=/tmp/.pgpass-belfry PGSERVICEFILE=/tmp/.pgpass-belfry.service PGSERVICE=belfry PGCONNECT_TIMEOUT=10
           psql -X -tA -F ' ' -v ON_ERROR_STOP=1
           -h {{ awx_postgres_host | string | quote }} -p {{ awx_postgres_port | string | quote }}
           -U {{ awx_postgres_user | string | quote }} -d postgres
