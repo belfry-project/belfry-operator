@@ -68,9 +68,22 @@
     pod: "{{ awx_task_pod_name }}"
     container: "{{ deployment_name }}-task"
     command: awx-manage precreate_partitions --count={{ precreate_partition_hours | string | quote }}
-  when: precreate_partition_hours > 0
+  when:
+    - precreate_partition_hours > 0
+    - awx_task_pod_name != ''
   register: result
   changed_when: "'Created partitions for' in result.stdout"
+
+# The partitions are only a precaution against locks while pg_dump runs, so a
+# backup of an instance without a running task pod (stopped, or crashing) goes on without them.
+- name: Say that the partitions are not precreated
+  debug:
+    msg: >-
+      No task pod of {{ deployment_name }} is running, so the event table partitions are not precreated.
+      The backup goes on without them.
+  when:
+    - precreate_partition_hours > 0
+    - awx_task_pod_name == ''
 
 - name: Put the database password in the management pod
   include_tasks: pgpass.yml
