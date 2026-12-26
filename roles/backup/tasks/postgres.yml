@@ -91,4 +91,38 @@
     command: bash -c {{ lookup('template', 'pg_dump.sh.j2') | quote }}
   register: data_migration
   no_log: "{{ no_log }}"
-  failed_when: "'Successful' not in data_migration.stdout"
+  failed_when: false
+
+# The task above hides its output (no_log), as it holds the password. The message
+# goes into the status of the AWXBackup, which more people can read, so it only
+# holds the last lines of the error output, with the password replaced and cut
+# to 300 characters each.
+- name: Fail with the error of the backup
+  when: "'Successful' not in (data_migration.stdout | default(''))"
+  vars:
+    _backup_error_lines: >-
+      {%- set pass = awx_postgres_pass -%}
+      {%- set raw = (data_migration.stderr_lines | default([])) | select('match', '.*\\S') | list -%}
+      {%- set lines = raw | map('replace', pass, '***') | list if pass | length > 0 else raw -%}
+      {{ lines | map('truncate', 300, true, '...') | list | to_json }}
+    _backup_error_msg: >-
+      {{ (data_migration.msg | default('') | string | replace(awx_postgres_pass, '***')
+          if awx_postgres_pass | length > 0 else data_migration.msg | default('')) }}
+  block:
+    - name: Set error message
+      set_fact:
+        error_msg: >-
+          The backup of the database {{ awx_postgres_database }} failed with exit code {{ data_migration.rc | default('unknown') }}.
+          {% if (_backup_error_lines | from_json) | length > 0 -%}
+          The last lines of the error output, with the password replaced:
+          {{ (_backup_error_lines | from_json)[-10:] | join(' | ') }}
+          {%- else -%}
+          There is no error output; {{ _backup_error_msg | default('the command did not finish', true) }}
+          {%- endif %}
+
+    - name: Handle error
+      import_tasks: error_handling.yml
+
+    - name: Fail with the error of the backup
+      fail:
+        msg: "{{ error_msg }}"

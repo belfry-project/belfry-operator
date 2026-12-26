@@ -97,6 +97,38 @@
 
   - include_tasks: cleanup.yml
 
+  # A backup that fails leaves no half written directory behind: the directory
+  # this run made (and no other) is removed, and the error stays the first
+  # error: a clean-up that fails is only mentioned
+  rescue:
+  - name: Keep the error that stopped the backup
+    set_fact:
+      _backup_first_error: "{{ ansible_failed_result.msg | default('The backup failed.') }}"
+
+  - name: Remove the unfinished directory of this backup
+    when:
+    - _backup_dir_made | default(false) | bool
+    - backup_dir | string is match('^/backups(/[A-Za-z0-9._-]+)+\Z')
+    - not (backup_dir | string).split('/') | select('in', ['.', '..']) | list | length
+    k8s_exec:
+      namespace: "{{ backup_pvc_namespace }}"
+      pod: "{{ ansible_operator_meta.name }}-db-management"
+      container: "{{ ansible_operator_meta.name }}-db-management"
+      command: rm -rf -- {{ backup_dir | string | quote }}
+    register: _backup_dir_removal
+    ignore_errors: true
+
+  - name: Fail with the error that stopped the backup
+    fail:
+      msg: >-
+        {{ _backup_first_error }}
+        {% if _backup_dir_removal is skipped or _backup_dir_removal is not defined -%}
+        {%- elif _backup_dir_removal is failed -%}
+        The unfinished backup directory {{ backup_dir }} could not be removed; remove it from the backup volume by hand.
+        {%- else -%}
+        The unfinished backup directory {{ backup_dir }} was removed.
+        {%- endif %}
+
   # The NetworkPolicy of the management pod lives as long as one run, also
   # when it fails
   always:
