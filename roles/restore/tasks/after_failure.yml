@@ -5,9 +5,21 @@
 # started to change the database, the database may be half restored, so the
 # instance stays idle: the status of the AWXRestore says so and what to do. The
 # failure is raised again at the end, so the restore is tried again as before.
+# A command that fails in the management pod has no msg, only an error output.
 - name: Keep the error that stopped the restore
   set_fact:
-    _restore_first_error: "{{ ansible_failed_result.msg | default('The restore failed.') }}"
+    _restore_first_error: >-
+      {%- set _failed_task = ansible_failed_task | default({}) -%}
+      {%- set _result = ansible_failed_result | default({}) -%}
+      {%- if _failed_task.no_log | default(none, true) not in [none, false] -%}
+      The task "{{ _failed_task.name | default('') }}" failed. Its output is hidden, because it can hold a secret (no_log).
+      {%- elif _result.msg | default('', true) | string | trim | length > 0 and _result.stderr | default('', true) | trim | length == 0 -%}
+      {{ _result.msg }}
+      {%- elif _result.stderr | default('', true) | trim | length > 0 -%}
+      The task "{{ _failed_task.name | default('') }}" failed: {{ (_result.stderr | trim).splitlines()[-1][:300] }}
+      {%- else -%}
+      The restore failed at the task "{{ _failed_task.name | default('') }}".
+      {%- endif -%}
 
 # The database counts as changed when this try changed it, or an earlier try of this
 # restore did (it recorded status.restoreDatabase before it wrote to it)

@@ -25,8 +25,7 @@ def main():
     p = subprocess.run(argv, capture_output=True, text=True, cwd=sandbox, env=env)
     result = dict(changed=True, rc=p.returncode, return_code=p.returncode, stdout=p.stdout, stderr=p.stderr,
                   stdout_lines=p.stdout.splitlines(), stderr_lines=p.stderr.splitlines())
-    if p.returncode != 0:
-        module.fail_json(msg='command terminated with non-zero exit code', **result)
+    # a failed command: the real module gives only rc and the output, no msg (Ansible sees the rc and fails the task)
     module.exit_json(**result)
 
 
