@@ -224,7 +224,7 @@ jobs:
     steps:
       # The same SBOM the publish job attaches to the release (linux/amd64)
       - name: Generate the SBOM of the operator image
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ghcr.io/${{ github.repository_owner }}/belfry-operator:${{ needs.setup.outputs.image_tag }}-amd64
           format: spdx-json
