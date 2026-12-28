@@ -1,6 +1,17 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>belfry-project/.github"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Ansible collections from git, pinned to the commit of a release",
+      "managerFilePatterns": ["/(^|/)requirements\\.yml$/"],
+      "matchStrings": [
+        "name: https://github\\.com/(?<depName>[^\\s#]+?)\\.git\\n\\s+type: git\\n\\s+version: (?<currentDigest>[a-f0-9]{40}) # (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "github-tags"
+    }
+  ],
   "packageRules": [
     {
       "description": "The ansible-operator base image and the Makefile's OPERATOR_SDK_VERSION must match. The base image is Belfry's rebuild from belfry-project/image-mirror, so a new upstream version lands there first.",

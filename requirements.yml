@@ -1,6 +1,10 @@
 ---
+# Collections from git, pinned to the commit of a release, so that a build does
+# not need galaxy.ansible.com. Renovate updates the commit and the version.
 collections:
-  - name: operator_sdk.util
-    version: "0.5.0"
-  - name: kubernetes.core
-    version: "6.6.0"
+  - name: https://github.com/operator-framework/operator-sdk-ansible-util.git
+    type: git
+    version: 88bbc507e2eddbc7da6625acf1cb6252cb3577b2 # v0.5.0
+  - name: https://github.com/ansible-collections/kubernetes.core.git
+    type: git
+    version: e91b3171ea9bb55f2fc0c3fc7ab06fb571f05ddc # 6.6.0
