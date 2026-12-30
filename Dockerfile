@@ -1,6 +1,6 @@
 # quay.io/operator-framework/ansible-operator rebuilt with current Go, Go modules,
 # UBI and Python packages: https://github.com/belfry-project/image-mirror
-FROM ghcr.io/belfry-project/ansible-operator:v1.42.3-belfry.2@sha256:4108d22aa7f5d2e2ad94d9a0fe51acb870b99e5487fa4f351a337f9a0a07a4a4 AS base
+FROM ghcr.io/belfry-project/ansible-operator:v1.42.3-belfry.2@sha256:4392ad740d997ddf9eab373cd2dae8052cf3e267431f2a7f6cf1b4b90d4e5c48 AS base
 
 # The collections come from git (requirements.yml), so the build does not need
 # galaxy.ansible.com. git is only in this stage, not in the image.
