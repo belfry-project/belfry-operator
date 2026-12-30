@@ -7,17 +7,17 @@ collections:
     version: cc761228a823927e5e9e85a6d8b0683aa0269ddd # 14.1.0
   - name: https://github.com/ansible-collections/kubernetes.core.git
     type: git
-    version: e91b3171ea9bb55f2fc0c3fc7ab06fb571f05ddc # 6.6.0
+    version: 0eb85c918f08bb1fa3419b3681a27944b9a28768 # 6.6.1
   - name: https://github.com/operator-framework/operator-sdk-ansible-util.git
     type: git
     version: 88bbc507e2eddbc7da6625acf1cb6252cb3577b2 # v0.5.0
   - name: https://github.com/ansible-collections/community.docker.git
     type: git
-    version: 96c41f8afac51d3d5aa8238eea6adae320809ebf # 5.3.0
+    version: ade613b433b4511d918141ad926b88b5c623a207 # 5.4.2
   # needed by community.docker
   - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
     type: git
-    version: 85f2ee37cc92f7a824f5a273c5077498f7f69e07 # 1.1.3
+    version: 5f70dd8678885157cb186e8b64382a30cab3e12f # 1.1.5
   - name: https://github.com/belfry-project/belfry.git#/awx_collection/
     type: git
     version: main
